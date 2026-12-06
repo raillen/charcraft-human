@@ -1,0 +1,158 @@
+{
+  "schema": "polyforge-baseline/1",
+  "focus": "accessory fitting, torso skinning, skirt collision, facial controls, alpha hair cards and partial headwear occlusion, hair/cape secondary motion",
+  "generatorVersion": 4,
+  "unitTests": {
+    "passed": 103,
+    "failed": 0
+  },
+  "renderer": {
+    "viewport": "software WebGL",
+    "note": "Metrics describe the captured browser session; they are not an isolated performance comparison."
+  },
+  "cases": {
+    "chestSkirtWalk": {
+      "preset": "preset_urban_fem",
+      "camera": "threeQuarter",
+      "pose": "walk @ 0.28s",
+      "top": "tshirt",
+      "bottom": "skirt_long",
+      "hair": "long_straight",
+      "triangles": 32450,
+      "vertices": 36811,
+      "materials": 32,
+      "meshes": 94,
+      "drawCalls": 188,
+      "capture": "chest-skirt-walk.jpeg"
+    },
+    "pantsWalk": {
+      "preset": "preset_explorer_hq",
+      "camera": "side",
+      "pose": "walk @ 0.28s",
+      "top": "jacket",
+      "bottom": "cargo_pants",
+      "triangles": 34858,
+      "vertices": 43166,
+      "materials": 28,
+      "meshes": 109,
+      "drawCalls": 109,
+      "capture": "pants-walk.jpeg"
+    },
+    "capeRun": {
+      "preset": "preset_hq_knight",
+      "camera": "side",
+      "pose": "run @ 0.12s / 0.34s",
+      "back": "cape",
+      "triangles": 28211,
+      "vertices": 35326,
+      "materials": 28,
+      "meshes": 91,
+      "drawCalls": 91,
+      "captures": [
+        "cape-run-a.jpeg",
+        "cape-run-b.jpeg"
+      ]
+    },
+    "hairRun": {
+      "preset": "preset_urban_fem",
+      "camera": "side",
+      "pose": "run @ 0.12s / 0.28s",
+      "hair": "ponytail",
+      "bottom": "skirt_long",
+      "triangles": 32562,
+      "vertices": 36852,
+      "materials": 32,
+      "meshes": 96,
+      "drawCalls": 192,
+      "captures": [
+        "hair-run-a.jpeg",
+        "hair-run-b.jpeg"
+      ]
+    },
+    "skirtStandard": {
+      "preset": "preset_urban_fem",
+      "camera": "side",
+      "shader": "standard",
+      "pose": "run @ 0.28s",
+      "capture": "skirt-standard.jpeg"
+    },
+    "hairCards": {
+      "preset": "preset_urban_fem",
+      "camera": "face",
+      "pose": "idle @ 0.40s",
+      "hair": "long_curly",
+      "triangles": 36434,
+      "vertices": 40468,
+      "materials": 33,
+      "meshes": 90,
+      "drawCalls": 180,
+      "capture": "../random-qc/hair-cards/long-curly.jpeg"
+    },
+    "hairCardsHeadwear": {
+      "preset": "preset_urban_fem",
+      "camera": "face",
+      "pose": "idle @ 0.40s",
+      "hair": "long_straight",
+      "headwear": "beanie",
+      "triangles": 35192,
+      "vertices": 40238,
+      "materials": 34,
+      "meshes": 96,
+      "drawCalls": 192,
+      "capture": "../random-qc/hair-cards/beanie.jpeg"
+    },
+    "afroCards": {
+      "preset": "preset_urban_fem",
+      "camera": "face",
+      "pose": "idle @ 0.40s",
+      "hair": "curly_afro",
+      "triangles": 35150,
+      "vertices": 40041,
+      "materials": 31,
+      "meshes": 88,
+      "drawCalls": 176,
+      "capture": "../random-qc/hair-cards/afro.jpeg"
+    }
+  },
+  "verified": [
+    "Top torso geometry is authored in rig-root rest space and stays at hip/chest height.",
+    "Torso, garment details, sleeves, pelvis and skirts follow the shared humanoid skeleton.",
+    "Skirt and cape materials resolve post-skinning collisions against thigh/shin capsules.",
+    "Long hair and cape deform from a fixed root with bounded damped secondary motion.",
+    "Hand Painted and Standard skirt paths render without browser console errors.",
+    "Body legs are filtered below pants, shorts and skirt hems; covered skin cannot flash through cloth.",
+    "Coats share skirt-style hem collision and secondary motion.",
+    "Capes use a curved back shell; belts are torso-skinned; headbands hug the cranial envelope.",
+    "Hair uses procedural strand grain and stronger sculpted flow ridges.",
+    "New characters default to a playing idle animation.",
+    "Voxel remains preserved/importable but is disabled in the UI and excluded from random art-style selection.",
+    "Randomization and seed generation reset playback to idle even from a paused/run state.",
+    "Hair uses broad sculpted clumps, real wave/curl centerlines and distinct classic/popular haircut structures.",
+    "Hair vertices are projected outside the deformed skull, clothed torso, shoulders and eye/mouth window.",
+    "Face geometry and texture controls cover sockets, cheekbones, philtrum, iris, pupil, lashes, brows, lips, scars and makeup.",
+    "Universal blink lids animate both 3D and textured/2D eyes.",
+    "HQ hair uses layered cambered alpha-tested procedural hair cards instead of an exposed smooth spherical scalp cap.",
+    "Hair cards have dense painted fiber detail, jagged alpha tips, dark under-layers and root-to-tip UV orientation.",
+    "Crown, curtain, bangs, flyaways, buns and ponytails use overlapping card layers; curly_afro is built from dense layered curl cards.",
+    "Headwear cover elevation strips or compresses only covered upper hair; bangs and hair below cap, hat, beanie, fedora and wizard-hat brims stay visible.",
+    "A browser batch of 8 random characters plus 8 targeted hair/headwear closeups completed without console errors.",
+    "Hair base now conforms to the full natural hairline on all six head shapes, so no bald/skin patch shows between alpha cards.",
+    "Fringe and pulled-back hairlines use jagged alpha tips plus baby-hair edge wisps instead of a smooth helmet band.",
+    "Added hairstyle options: mullet, afro_puffs, messy_bun, twists, bob_curly (catalog, gender pools, texture presets, builders, tests).",
+    "Hair secondary motion adds gravity sag, a traveling strand ripple and an idle breeze while keeping roots fixed.",
+    "Top/back/side inspection on a neutral character confirms dense broken hair coverage with no smooth bald scalp for radiating, pulled-back, afro and puff styles.",
+    "Pulled-back styles now use the dense radiating crown (no smooth fan) plus their tail/buns; bun/puff cores get top tufts and a darkened base.",
+    "Hair clearance treats backpack/satchel/quiver/jetpack and cape as sphere colliders so long hair drapes over them instead of penetrating.",
+    "Hair rebuilt from thin alpha cards to dense solid sculpted clumps (rounded cross-section, pointed tips, two-tone vertex gradients) matching references/hair pack photos; interior shell never shows as bald scalp.",
+    "Headwear-aware clearance clamps above-brim hair tight to the skull so hair stays inside caps/beanies/fedoras/wizard hats and never pokes through the crown or brim.",
+    "New hair customization: gradient (root->tip two-tone), streakColor + streakAmount (mechas), exposed in the Hair inspector alongside volume/density/colors."
+  ],
+  "notClaimed": [
+    "Full simulation-grade cloth or hair.",
+    "Secondary-motion curves baked into exported GLB/glTF animations.",
+    "A complete visual remodel of every primitive-based asset.",
+    "Every asset has been fully remodeled; low-poly primitive reads remain in some styles.",
+    "Hair/face quality is still an iterative low-poly art direction, not a finalized production sculpt.",
+    "Every possible hairstyle/headwear silhouette is visually perfect; the random and targeted batches are regression evidence, not exhaustive art-direction approval."
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "capturedAt": "2026-11-27T21:27:44.272Z",
+  "phase": "phase2-after",
+  "renderer": {
+    "isSoftwareGl": true,
+    "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "pixelRatio": 1,
+    "width": 1074,
+    "height": 852
+  },
+  "seeds": {
+    "PF-YNTR-2AAM": {
+      "hand_painted": {
+        "buildTimeMs": 101.9,
+        "renderTimeMs": 160.8,
+        "stats": {
+          "triangles": 26218,
+          "vertices": 29511,
+          "materials": 17,
+          "meshes": 60,
+          "drawCalls": 60
+        }
+      },
+      "standard": {
+        "buildTimeMs": 90.4,
+        "renderTimeMs": 300.7,
+        "stats": {
+          "triangles": 26218,
+          "vertices": 29511,
+          "materials": 17,
+          "meshes": 60,
+          "drawCalls": 60
+        }
+      },
+      "clay": {
+        "buildTimeMs": 41.9,
+        "renderTimeMs": 119.7,
+        "stats": {
+          "triangles": 26218,
+          "vertices": 29511,
+          "materials": 17,
+          "meshes": 60,
+          "drawCalls": 60
+        }
+      }
+    },
+    "PF-7NF3-TPYH": {
+      "hand_painted": {
+        "buildTimeMs": 41.6,
+        "renderTimeMs": 189.9,
+        "stats": {
+          "triangles": 31561,
+          "vertices": 31756,
+          "materials": 18,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      },
+      "standard": {
+        "buildTimeMs": 30.3,
+        "renderTimeMs": 303.7,
+        "stats": {
+          "triangles": 31561,
+          "vertices": 31756,
+          "materials": 18,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      },
+      "clay": {
+        "buildTimeMs": 33.1,
+        "renderTimeMs": 131.4,
+        "stats": {
+          "triangles": 31561,
+          "vertices": 31756,
+          "materials": 18,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      }
+    },
+    "PF-NMGB-WJ3E": {
+      "hand_painted": {
+        "buildTimeMs": 79.4,
+        "renderTimeMs": 483,
+        "stats": {
+          "triangles": 29934,
+          "vertices": 39394,
+          "materials": 20,
+          "meshes": 100,
+          "drawCalls": 100
+        }
+      },
+      "standard": {
+        "buildTimeMs": 91.9,
+        "renderTimeMs": 469.8,
+        "stats": {
+          "triangles": 29934,
+          "vertices": 39394,
+          "materials": 20,
+          "meshes": 100,
+          "drawCalls": 100
+        }
+      },
+      "clay": {
+        "buildTimeMs": 33.3,
+        "renderTimeMs": 410.2,
+        "stats": {
+          "triangles": 29934,
+          "vertices": 39394,
+          "materials": 20,
+          "meshes": 100,
+          "drawCalls": 100
+        }
+      }
+    },
+    "PF-274H-U3BE": {
+      "hand_painted": {
+        "buildTimeMs": 33.9,
+        "renderTimeMs": 144.5,
+        "stats": {
+          "triangles": 32177,
+          "vertices": 35724,
+          "materials": 19,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      },
+      "standard": {
+        "buildTimeMs": 26.1,
+        "renderTimeMs": 213.7,
+        "stats": {
+          "triangles": 32177,
+          "vertices": 35724,
+          "materials": 19,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      },
+      "clay": {
+        "buildTimeMs": 51.6,
+        "renderTimeMs": 147.1,
+        "stats": {
+          "triangles": 32177,
+          "vertices": 35724,
+          "materials": 19,
+          "meshes": 76,
+          "drawCalls": 76
+        }
+      }
+    },
+    "PF-FUE6-5JYZ": {
+      "hand_painted": {
+        "buildTimeMs": 38.3,
+        "renderTimeMs": 195.2,
+        "stats": {
+          "triangles": 35356,
+          "vertices": 39617,
+          "materials": 22,
+          "meshes": 97,
+          "drawCalls": 97
+        }
+      },
+      "standard": {
+        "buildTimeMs": 50,
+        "renderTimeMs": 278.5,
+        "stats": {
+          "triangles": 35356,
+          "vertices": 39617,
+          "materials": 22,
+          "meshes": 97,
+          "drawCalls": 97
+        }
+      },
+      "clay": {
+        "buildTimeMs": 55.6,
+        "renderTimeMs": 139.4,
+        "stats": {
+          "triangles": 35356,
+          "vertices": 39617,
+          "materials": 22,
+          "meshes": 97,
+          "drawCalls": 97
+        }
+      }
+    }
+  },
+  "presets": {
+    "preset_explorer_hq": {
+      "buildTimeMs": 63.3,
+      "renderTimeMs": 160.9,
+      "stats": {
+        "triangles": 36086,
+        "vertices": 42812,
+        "materials": 21,
+        "meshes": 89,
+        "drawCalls": 89
+      }
+    },
+    "preset_urban_fem": {
+      "buildTimeMs": 161.1,
+      "renderTimeMs": 291.4,
+      "stats": {
+        "triangles": 30744,
+        "vertices": 34291,
+        "materials": 24,
+        "meshes": 71,
+        "drawCalls": 142
+      }
+    },
+    "preset_hq_alchemist": {
+      "buildTimeMs": 45.4,
+      "renderTimeMs": 508.5,
+      "stats": {
+        "triangles": 35041,
+        "vertices": 33509,
+        "materials": 25,
+        "meshes": 111,
+        "drawCalls": 111
+      }
+    },
+    "preset_voxel_builder": {
+      "buildTimeMs": 12,
+      "renderTimeMs": 54.1,
+      "stats": {
+        "triangles": 1642,
+        "vertices": 2198,
+        "materials": 19,
+        "meshes": 79,
+        "drawCalls": 79
+      }
+    },
+    "preset_retro_ps1_shader": {
+      "buildTimeMs": 73.3,
+      "renderTimeMs": 361.4,
+      "stats": {
+        "triangles": 27530,
+        "vertices": 39541,
+        "materials": 22,
+        "meshes": 94,
+        "drawCalls": 94
+      }
+    }
+  },
+  "extremes": {
+    "tall_muscular_flex": {
+      "buildTimeMs": 25.7,
+      "renderTimeMs": 134.3,
+      "stats": {
+        "triangles": 26550,
+        "vertices": 30763,
+        "materials": 15,
+        "meshes": 65,
+        "drawCalls": 65
+      }
+    }
+  },
+  "consoleErrors": []
+}

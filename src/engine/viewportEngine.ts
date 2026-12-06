@@ -1,0 +1,886 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  CameraPresetId,
+  CharacterConfig,
+  LightingPresetId,
+  ModelStats,
+  ViewportSettings,
+} from '../types/character';
+import { ModularCharacterAssembly } from './characterBuilder';
+import { evaluateRigPose, getExtraArmOutward } from './rigSystem';
+import { getPoseCollisionSettings, PoseObstacle } from './anatomy/poseCollision';
+import {
+  DEFAULT_SCENE_LIGHT_STATE,
+  SceneLightState,
+  updateShaderUniformsOnTree,
+} from './shaderSystem';
+import { createContactShadowTexture, disposeTextureCache } from './textureGenerator';
+import { disposeObject3D } from './dispose';
+import { computeMeshStats } from './sceneStats';
+import { applySecondaryMotion, createMotionState, hairMotionTarget, stepHairMotion } from './secondaryMotion';
+import { updateRegisteredClothCollisions } from './garments/clothCollision';
+import { updateBlinkLids } from './animation/faceAnimation';
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+export class StudioViewportEngine {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private perspCamera: THREE.PerspectiveCamera;
+  private orthoCamera: THREE.OrthographicCamera;
+  private activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  private controls: OrbitControls;
+
+  private keyLight: THREE.DirectionalLight;
+  private fillLight: THREE.HemisphereLight;
+  private rimLight: THREE.DirectionalLight;
+  private gridHelper: THREE.GridHelper;
+  private axesHelper: THREE.AxesHelper;
+  private contactShadow: THREE.Mesh;
+  private shadowCatcher: THREE.Mesh;
+  private envTexture: THREE.Texture | null = null;
+
+  public character: ModularCharacterAssembly;
+  private currentConfig: CharacterConfig;
+  private currentViewport: ViewportSettings;
+  private poseObstacles: readonly PoseObstacle[] = [];
+
+  private isSoftwareGl: boolean;
+  private frameId = 0;
+  private renderBusy = false;
+  private renderDirty = false;
+  private continuousRunning = false;
+  private disposed = false;
+  private lastW = 0;
+  private lastH = 0;
+
+  private lastTickMs = 0;
+  private animTime = 0;
+  private motionState = createMotionState();
+  private lightState: SceneLightState = {
+    keyDir: DEFAULT_SCENE_LIGHT_STATE.keyDir.clone(),
+    keyColor: DEFAULT_SCENE_LIGHT_STATE.keyColor.clone(),
+    fillSkyColor: DEFAULT_SCENE_LIGHT_STATE.fillSkyColor.clone(),
+    fillGroundColor: DEFAULT_SCENE_LIGHT_STATE.fillGroundColor.clone(),
+    rimColor: DEFAULT_SCENE_LIGHT_STATE.rimColor.clone(),
+    keyIntensity: DEFAULT_SCENE_LIGHT_STATE.keyIntensity,
+    ambientIntensity: DEFAULT_SCENE_LIGHT_STATE.ambientIntensity,
+  };
+
+  // Smooth camera transition state (reusable pre-allocated vectors)
+  private camTransitionActive = false;
+  private camTargetPos = new THREE.Vector3();
+  private camTargetLook = new THREE.Vector3();
+  private _box = new THREE.Box3();
+  private _size = new THREE.Vector3();
+  private _center = new THREE.Vector3();
+
+  private onStatsCallback: (stats: ModelStats) => void;
+  private resizeObserver: ResizeObserver;
+
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+  };
+
+  private readonly handleContextRestored = (): void => {
+    this.requestRender();
+  };
+
+  constructor(
+    container: HTMLElement,
+    initialConfig: CharacterConfig,
+    initialViewport: ViewportSettings,
+    onStats: (stats: ModelStats) => void
+  ) {
+    this.container = container;
+    this.currentConfig = initialConfig;
+    this.currentViewport = initialViewport;
+    this.onStatsCallback = onStats;
+    this.isSoftwareGl = detectSoftwareWebGL();
+
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    const aspect = w / h;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.lastW = w;
+    this.lastH = h;
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialViewport.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+
+    // Studio RoomEnvironment PMREM reflections (runs on both GPU & software WebGL)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envTexture = pmrem.fromScene(roomEnv, 0.04).texture;
+    this.scene.environment = this.envTexture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    // Cameras
+    this.perspCamera = new THREE.PerspectiveCamera(36, aspect, 0.08, 100);
+    const frustum = 2.85;
+    this.orthoCamera = new THREE.OrthographicCamera(
+      (-frustum * aspect) / 2,
+      (frustum * aspect) / 2,
+      frustum / 2,
+      -frustum / 2,
+      0.08,
+      100
+    );
+    this.activeCamera =
+      initialViewport.projection === 'orthographic' ? this.orthoCamera : this.perspCamera;
+
+    this.perspCamera.position.set(1.75, 1.48, 3.65);
+    this.orthoCamera.position.copy(this.perspCamera.position);
+
+    // Controls
+    this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement);
+    this.controls.target.set(0, 1.0, 0);
+    this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.dampingFactor = 0.08;
+    this.controls.minDistance = 0.7;
+    this.controls.maxDistance = 12;
+    this.controls.maxPolarAngle = Math.PI * 0.56;
+    this.controls.addEventListener('start', () => {
+      this.camTransitionActive = false;
+    });
+    this.controls.addEventListener('change', () => {
+      this.requestRender();
+    });
+
+    // Three-point Studio Lighting Rig (warm key, cool hemisphere fill, crisp rim)
+    this.fillLight = new THREE.HemisphereLight(0xdce8ff, 0x7c746b, initialViewport.ambientIntensity);
+    this.scene.add(this.fillLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfff4e4, initialViewport.keyLightIntensity);
+    this.keyLight.position.set(2.8, 4.6, 3.4);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 14;
+    this.keyLight.shadow.camera.left = -2.2;
+    this.keyLight.shadow.camera.right = 2.2;
+    this.keyLight.shadow.camera.top = 2.6;
+    this.keyLight.shadow.camera.bottom = -1.2;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
+
+    this.rimLight = new THREE.DirectionalLight(0xc2dcff, 0.75);
+    this.rimLight.position.set(-2.6, 2.8, -3.0);
+    this.scene.add(this.rimLight);
+
+    // Grounded Contact Shadow Disc (always visible on both GPU and software WebGL)
+    const contactMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    this.contactShadow = new THREE.Mesh(new THREE.CircleGeometry(0.68, 32), contactMat);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.y = 0.004;
+    this.scene.add(this.contactShadow);
+
+    // Real PCF shadow catcher plane for GPU shadows
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.22 });
+    this.shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), shadowMat);
+    this.shadowCatcher.rotation.x = -Math.PI / 2;
+    this.shadowCatcher.position.y = 0.001;
+    this.shadowCatcher.receiveShadow = true;
+    this.scene.add(this.shadowCatcher);
+
+    // Grid & Axes
+    this.gridHelper = new THREE.GridHelper(6, 12, 0x9aa3b2, 0xd1d6df);
+    this.gridHelper.position.y = 0;
+    this.scene.add(this.gridHelper);
+
+    this.axesHelper = new THREE.AxesHelper(1.2);
+    this.axesHelper.visible = initialViewport.showAxes;
+    this.scene.add(this.axesHelper);
+
+    // Build Modular Character with active lighting state
+    this.character = new ModularCharacterAssembly(
+      initialConfig,
+      initialViewport.wireframe,
+      this.lightState
+    );
+    this.scene.add(this.character.rig.root);
+
+    this.applyViewportSettings(initialViewport);
+    this.evaluatePoseNow();
+    this.frameCharacter(false);
+    this.emitStats();
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.activeCamera);
+    }
+
+    // Synchronous first paint so canvas is immediately populated on load
+    this.controls.update();
+    this.renderer.render(this.scene, this.activeCamera);
+
+    // Handle WebGL context loss and restore cleanly
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored);
+
+    // ResizeObserver for split-pane resizing
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(container);
+
+    this.updateLoopState();
+  }
+
+  public updateCharacter(config: CharacterConfig): void {
+    this.currentConfig = config;
+    this.character.syncConfig(config, this.currentViewport.wireframe, this.animTime);
+    this.evaluatePoseNow();
+    this.emitStats();
+    this.updateLoopState();
+    if (!this.continuousRunning && !this.renderBusy) {
+      this.controls.update();
+      this.renderer.render(this.scene, this.activeCamera);
+    } else {
+      this.requestRender();
+    }
+  }
+
+  public getCurrentConfig(): CharacterConfig {
+    return this.currentConfig;
+  }
+
+  /** Read-only development inspection of mesh ownership and current world bounds. */
+  public inspectRig(): Array<{
+    name: string;
+    type: string;
+    material: string;
+    color?: string;
+    parent?: string;
+    vertices: number;
+    hasMap: boolean;
+    bindY: number;
+    bindX: number;
+    geometryY: [number, number];
+    geometryX: [number, number];
+    geometryZ: [number, number];
+    secondaryFlex?: number;
+    slot?: string;
+    min: [number, number, number];
+    max: [number, number, number];
+  }> {
+    this.character.rig.root.updateMatrixWorld(true);
+    const rows: ReturnType<StudioViewportEngine['inspectRig']> = [];
+    this.character.rig.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || object.userData.isOutline) return;
+      const box = new THREE.Box3().setFromObject(object);
+      const material = Array.isArray(object.material) ? object.material[0] : object.material;
+      let parent: THREE.Object3D | null = object;
+      let slot: string | undefined;
+      while (parent) {
+        if (typeof parent.userData.moduleSlot === 'string') slot = parent.userData.moduleSlot;
+        parent = parent.parent;
+      }
+      rows.push({
+        name: object.name,
+        type: object.type,
+        material: material.type,
+        color: material instanceof THREE.MeshStandardMaterial
+          ? `#${material.color.getHexString()}`
+          : material instanceof THREE.ShaderMaterial && material.uniforms.uColor?.value instanceof THREE.Color
+            ? `#${material.uniforms.uColor.value.getHexString()}`
+            : undefined,
+        parent: object.parent?.name || object.parent?.type,
+        vertices: object.geometry.attributes.position?.count ?? 0,
+        hasMap: Boolean(material instanceof THREE.ShaderMaterial ? material.uniforms.uHasMap?.value : material instanceof THREE.MeshStandardMaterial && material.map),
+        bindY: object instanceof THREE.SkinnedMesh ? object.bindMatrix.elements[13] : 0,
+        bindX: object instanceof THREE.SkinnedMesh ? object.bindMatrix.elements[12] : 0,
+        geometryX: (() => {
+          object.geometry.computeBoundingBox();
+          return [object.geometry.boundingBox?.min.x ?? 0, object.geometry.boundingBox?.max.x ?? 0];
+        })(),
+        geometryY: (() => [object.geometry.boundingBox?.min.y ?? 0, object.geometry.boundingBox?.max.y ?? 0])(),
+        geometryZ: (() => [object.geometry.boundingBox?.min.z ?? 0, object.geometry.boundingBox?.max.z ?? 0])(),
+        secondaryFlex: typeof object.userData.secondaryFlex === 'number' ? object.userData.secondaryFlex : undefined,
+        slot,
+        min: box.min.toArray(),
+        max: box.max.toArray(),
+      });
+    });
+    return rows;
+  }
+
+  public getRendererInfo(): {
+    isSoftwareGl: boolean;
+    unmaskedRenderer: string;
+    pixelRatio: number;
+    width: number;
+    height: number;
+  } {
+    const gl = this.renderer.getContext();
+    let unmaskedRenderer = 'WebGL';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      unmaskedRenderer = String(gl.getParameter(param) || 'WebGL');
+    } catch {
+      unmaskedRenderer = 'WebGL';
+    }
+    return {
+      isSoftwareGl: this.isSoftwareGl,
+      unmaskedRenderer,
+      pixelRatio: this.renderer.getPixelRatio(),
+      width: this.lastW,
+      height: this.lastH,
+    };
+  }
+
+  public setCameraPresetImmediate(preset: CameraPresetId): void {
+    this.setCameraPreset(preset);
+    this.activeCamera.position.copy(this.camTargetPos);
+    this.controls.target.copy(this.camTargetLook);
+    this.controls.update();
+    this.camTransitionActive = false;
+    this.renderer.render(this.scene, this.activeCamera);
+  }
+
+  public focusOn(
+    part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL',
+    distance = 0.6
+  ): void {
+    const rig = this.character.rig;
+    const bone =
+      part === 'head' ? rig.head
+      : part === 'neck' ? rig.neck
+      : part === 'handL' ? rig.handL
+      : part === 'handR' ? rig.handR
+      : part === 'armL' ? rig.upperArmL
+      : rig.hips;
+    rig.root.updateMatrixWorld(true);
+    const p = new THREE.Vector3();
+    bone.getWorldPosition(p);
+    this.controls.target.copy(p);
+    this.activeCamera.position.set(p.x + distance * 0.5, p.y + distance * 0.2, p.z + distance);
+    this.controls.update();
+    this.camTransitionActive = false;
+    this.renderer.render(this.scene, this.activeCamera);
+  }
+
+  public setAnimTimeImmediate(timeSec: number): void {
+    this.animTime = Math.max(0, timeSec);
+    this.motionState = createMotionState();
+    const steps = Math.min(240, Math.ceil(this.animTime * 60));
+    for (let i = 1; i <= steps; i++) {
+      const t = (i / steps) * this.animTime;
+      const target = hairMotionTarget(this.currentConfig, t);
+      stepHairMotion(this.motionState, target.x, target.z, 1 / 60);
+    }
+    this.evaluatePoseNow(0);
+    updateShaderUniformsOnTree(
+      this.character.rig.root,
+      this.currentConfig.shader,
+      this.animTime,
+      this.lightState
+    );
+    this.controls.update();
+    this.renderer.render(this.scene, this.activeCamera);
+  }
+
+  public previewBlink(timeSec: number): void {
+    this.continuousRunning = false;
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    updateBlinkLids(this.character.rig.root, this.currentConfig, Math.max(0, timeSec), true);
+    this.character.rig.root.updateMatrixWorld(true);
+    this.renderer.render(this.scene, this.activeCamera);
+  }
+
+  public benchmarkBuildAndRender(config: CharacterConfig): {
+    buildTimeMs: number;
+    renderTimeMs: number;
+    stats: ModelStats;
+  } {
+    this.currentConfig = config;
+    this.motionState = createMotionState();
+    const t0 = performance.now();
+    this.character.rebuildAll(config, this.currentViewport.wireframe);
+    this.evaluatePoseNow();
+    const t1 = performance.now();
+    this.controls.update();
+    this.renderer.render(this.scene, this.activeCamera);
+    const gl = this.renderer.getContext();
+    gl.finish?.();
+    const t2 = performance.now();
+
+    const stats = computeMeshStats(this.character.rig.root, config.shader.outlineEnabled);
+    this.onStatsCallback(stats);
+    return {
+      buildTimeMs: Math.round((t1 - t0) * 100) / 100,
+      renderTimeMs: Math.round((t2 - t1) * 100) / 100,
+      stats,
+    };
+  }
+
+  public applyViewportSettings(vp: ViewportSettings): void {
+    const prevWireframe = this.currentViewport.wireframe;
+    const prevGridSize = this.currentViewport.gridSize;
+    this.currentViewport = vp;
+
+    if (vp.transparentBg) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+    } else {
+      const bg = new THREE.Color(vp.backgroundColor);
+      this.scene.background = bg;
+      this.renderer.setClearColor(bg, 1);
+    }
+
+    if (prevGridSize !== vp.gridSize) {
+      this.scene.remove(this.gridHelper);
+      this.gridHelper.dispose();
+      const isDarkBg = new THREE.Color(vp.backgroundColor).getHSL({ h: 0, s: 0, l: 0 }).l < 0.35;
+      this.gridHelper = new THREE.GridHelper(
+        vp.gridSize,
+        vp.gridSize * 2,
+        isDarkBg ? 0x4b5563 : 0x9aa3b2,
+        isDarkBg ? 0x262c36 : 0xd0d5de
+      );
+      this.scene.add(this.gridHelper);
+    }
+    this.gridHelper.visible = vp.showGrid;
+    this.axesHelper.visible = vp.showAxes;
+
+    const wantOrtho = vp.projection === 'orthographic';
+    const isOrtho = this.activeCamera === this.orthoCamera;
+    if (wantOrtho !== isOrtho) {
+      const prevCam = this.activeCamera;
+      this.activeCamera = wantOrtho ? this.orthoCamera : this.perspCamera;
+      this.activeCamera.position.copy(prevCam.position);
+      this.activeCamera.quaternion.copy(prevCam.quaternion);
+      this.controls.object = this.activeCamera;
+      this.handleResize();
+    }
+
+    this.controls.autoRotate = !this.isSoftwareGl && vp.autoRotate;
+    this.controls.autoRotateSpeed = 2.0;
+
+    this.applyLightingPreset(vp.lightingPreset, vp.keyLightIntensity, vp.ambientIntensity, vp.environmentIntensity);
+
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && vp.shadowsEnabled;
+    this.keyLight.castShadow = !this.isSoftwareGl && vp.shadowsEnabled;
+    this.contactShadow.visible = vp.shadowsEnabled;
+
+    if (prevWireframe !== vp.wireframe) {
+      this.character.syncConfig(this.currentConfig, vp.wireframe, this.animTime);
+      this.emitStats();
+    }
+
+    this.updateLoopState();
+    this.requestRender();
+  }
+
+  private applyLightingPreset(
+    preset: LightingPresetId,
+    keyMult: number,
+    ambMult: number,
+    envMult: number
+  ): void {
+    this.scene.environmentIntensity = envMult;
+    if (preset === 'warm') {
+      this.keyLight.color.setHex(0xffd6a5);
+      this.keyLight.position.set(3.4, 3.2, 2.8);
+      this.fillLight.color.setHex(0xc8d8ff);
+      this.fillLight.groundColor.setHex(0x6b4f3b);
+      this.rimLight.color.setHex(0xffb775);
+      this.rimLight.intensity = 0.95;
+    } else if (preset === 'cool') {
+      this.keyLight.color.setHex(0xe0f2fe);
+      this.keyLight.position.set(-2.4, 4.4, 3.2);
+      this.fillLight.color.setHex(0xbae6fd);
+      this.fillLight.groundColor.setHex(0x334155);
+      this.rimLight.color.setHex(0x7dd3fc);
+      this.rimLight.intensity = 1.05;
+    } else if (preset === 'dramatic') {
+      this.keyLight.color.setHex(0xfff1dc);
+      this.keyLight.position.set(3.8, 3.6, 1.2);
+      this.fillLight.color.setHex(0x475569);
+      this.fillLight.groundColor.setHex(0x1e293b);
+      this.rimLight.color.setHex(0x93c5fd);
+      this.rimLight.intensity = 1.35;
+    } else if (preset === 'flat') {
+      this.keyLight.color.setHex(0xffffff);
+      this.keyLight.position.set(0.5, 4.0, 4.0);
+      this.fillLight.color.setHex(0xffffff);
+      this.fillLight.groundColor.setHex(0xd4d4d8);
+      this.rimLight.intensity = 0.3;
+    } else {
+      this.keyLight.color.setHex(0xfff4e4);
+      this.keyLight.position.set(2.8, 4.6, 3.4);
+      this.fillLight.color.setHex(0xdce8ff);
+      this.fillLight.groundColor.setHex(0x7c746b);
+      this.rimLight.color.setHex(0xc2dcff);
+      this.rimLight.intensity = 0.75;
+    }
+    this.keyLight.intensity = keyMult;
+    this.fillLight.intensity = ambMult;
+
+    // Sync active studio lighting preset into all custom GLSL shaders
+    this.lightState.keyDir.copy(this.keyLight.position).normalize();
+    this.lightState.keyColor.copy(this.keyLight.color);
+    this.lightState.fillSkyColor.copy(this.fillLight.color);
+    this.lightState.fillGroundColor.copy(this.fillLight.groundColor);
+    this.lightState.rimColor.copy(this.rimLight.color);
+    this.lightState.keyIntensity = keyMult;
+    this.lightState.ambientIntensity = ambMult;
+    if (this.character) {
+      this.character.setLightState(this.lightState, this.currentConfig, this.animTime);
+    }
+  }
+
+  public setCameraPreset(preset: CameraPresetId): void {
+    const h = this.character.metrics.totalHeight;
+    const midY = h * 0.54;
+    const headY =
+      this.character.metrics.hipY +
+      this.character.metrics.torsoHeight +
+      this.character.metrics.neckHeight +
+      this.character.metrics.headRadius * 0.9;
+    const dist = Math.max(3.1, h * 2.18);
+
+    if (preset === 'front') {
+      this.camTargetPos.set(0, midY + 0.1, dist);
+      this.camTargetLook.set(0, midY, 0);
+    } else if (preset === 'back') {
+      this.camTargetPos.set(0, midY + 0.1, -dist);
+      this.camTargetLook.set(0, midY, 0);
+    } else if (preset === 'side') {
+      this.camTargetPos.set(dist, midY + 0.1, 0.01);
+      this.camTargetLook.set(0, midY, 0);
+    } else if (preset === 'top') {
+      this.camTargetPos.set(0, dist * 1.15, 0.35);
+      this.camTargetLook.set(0, midY * 0.85, 0);
+    } else if (preset === 'face') {
+      this.camTargetPos.set(0.18, headY + 0.04, 1.05);
+      this.camTargetLook.set(0, headY, 0);
+    } else {
+      this.camTargetPos.set(dist * 0.44, midY + 0.28, dist * 0.88);
+      this.camTargetLook.set(0, midY, 0);
+    }
+
+    if (this.isSoftwareGl) {
+      this.activeCamera.position.copy(this.camTargetPos);
+      this.controls.target.copy(this.camTargetLook);
+      this.controls.update();
+      this.camTransitionActive = false;
+      this.requestRender();
+    } else {
+      this.camTransitionActive = true;
+      this.requestRender();
+    }
+  }
+
+  public frameCharacter(animate = true): void {
+    this._box.setFromObject(this.character.rig.root);
+    if (this._box.isEmpty()) {
+      this.setCameraPreset('threeQuarter');
+      return;
+    }
+    this._box.getSize(this._size);
+    this._box.getCenter(this._center);
+    const maxDim = Math.max(this._size.y, this._size.x, 1.25);
+    const dist = maxDim * 2.18;
+
+    this.camTargetLook.set(0, this._center.y + 0.05, 0);
+    this.camTargetPos.set(dist * 0.42, this._center.y + maxDim * 0.16, dist * 0.9);
+
+    if (!animate || this.isSoftwareGl) {
+      this.activeCamera.position.copy(this.camTargetPos);
+      this.controls.target.copy(this.camTargetLook);
+      this.controls.update();
+      this.camTransitionActive = false;
+      this.requestRender();
+    } else {
+      this.camTransitionActive = true;
+      this.requestRender();
+    }
+  }
+
+  public setPoseObstacles(obstacles: readonly PoseObstacle[]): void {
+    this.poseObstacles = obstacles;
+    this.evaluatePoseNow();
+    this.requestRender();
+  }
+
+  private evaluatePoseNow(motionDt = 1 / 60): void {
+    const r = this.currentConfig.rig;
+    evaluateRigPose(
+      this.character.rig,
+      this.character.metrics,
+      r.pose,
+      r.animation,
+      r.isPlaying,
+      this.animTime,
+      this.currentConfig.body.posture,
+      r.customJoints,
+      getExtraArmOutward(this.currentConfig),
+      {
+        gripLeft: r.gripLeft,
+        gripRight: r.gripRight,
+        collision: getPoseCollisionSettings(this.currentConfig, this.character.rig, this.poseObstacles),
+      }
+    );
+    applySecondaryMotion(
+      this.character.rig,
+      this.currentConfig,
+      this.character.metrics,
+      this.motionState,
+      this.animTime,
+      motionDt
+    );
+    updateRegisteredClothCollisions(this.character.rig.root, this.character.rig, this.character.metrics);
+    updateBlinkLids(this.character.rig.root, this.currentConfig, this.animTime);
+    this.character.rig.root.updateMatrixWorld(true);
+  }
+
+  private needsContinuousLoop(): boolean {
+    const playingAnim =
+      this.currentConfig.rig.isPlaying && this.currentConfig.rig.animation !== 'none';
+    const rotating = !this.isSoftwareGl && this.currentViewport.autoRotate;
+    const ps1Jitter =
+      this.currentConfig.shader.activeShader === 'retro_ps1' &&
+      this.currentConfig.shader.ps1Jitter > 0.01;
+    return playingAnim || rotating || ps1Jitter;
+  }
+
+  private updateLoopState(): void {
+    const shouldRun = this.needsContinuousLoop();
+    if (shouldRun && !this.continuousRunning) {
+      this.continuousRunning = true;
+      this.lastTickMs = performance.now();
+      this.scheduleContinuousFrame();
+    } else if (!shouldRun) {
+      this.continuousRunning = false;
+    }
+  }
+
+  private afterDraw(cb: () => void, cooldownMs = 80): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (gl && typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (this.disposed) return;
+        const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        if (state === gl.UNSIGNALED) {
+          this.frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.frameId = window.setTimeout(cb, cooldownMs);
+        }
+      };
+      this.frameId = window.setTimeout(poll, 5);
+    } else {
+      this.frameId = window.setTimeout(cb, cooldownMs);
+    }
+  }
+
+  private scheduleContinuousFrame(): void {
+    if (this.disposed || !this.continuousRunning) return;
+    const tick = () => {
+      if (this.disposed || !this.continuousRunning) return;
+      const now = performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTickMs) / 1000));
+      this.lastTickMs = now;
+      this.animTime += dt * this.currentConfig.rig.animationSpeed;
+      this.evaluatePoseNow(dt);
+      updateShaderUniformsOnTree(
+        this.character.rig.root,
+        this.currentConfig.shader,
+        this.animTime,
+        this.lightState
+      );
+      this.stepCameraTransition(dt);
+      this.controls.update();
+      this.renderer.render(this.scene, this.activeCamera);
+
+      if (this.isSoftwareGl) {
+        this.afterDraw(tick, 80);
+      } else {
+        this.frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (this.isSoftwareGl) {
+      this.frameId = window.setTimeout(tick, 16);
+    } else {
+      this.frameId = requestAnimationFrame(tick);
+    }
+  }
+
+  private stepCameraTransition(dt: number): boolean {
+    if (!this.camTransitionActive) return false;
+    const k = 1 - Math.exp(-8 * dt);
+    this.activeCamera.position.lerp(this.camTargetPos, k);
+    this.controls.target.lerp(this.camTargetLook, k);
+    if (
+      this.activeCamera.position.distanceToSquared(this.camTargetPos) < 0.0004 &&
+      this.controls.target.distanceToSquared(this.camTargetLook) < 0.0004
+    ) {
+      this.activeCamera.position.copy(this.camTargetPos);
+      this.controls.target.copy(this.camTargetLook);
+      this.camTransitionActive = false;
+      return false;
+    }
+    return true;
+  }
+
+  public requestRender(): void {
+    if (this.disposed || this.continuousRunning) return;
+    if (this.renderBusy) {
+      this.renderDirty = true;
+      return;
+    }
+    this.renderBusy = true;
+    this.frameId = requestAnimationFrame(() => {
+      if (this.disposed) return;
+      this.renderDirty = false;
+      const stillMoving = this.stepCameraTransition(0.016);
+      this.controls.update();
+      this.renderer.render(this.scene, this.activeCamera);
+      const done = () => {
+        this.renderBusy = false;
+        if (this.renderDirty || stillMoving) {
+          this.requestRender();
+        }
+      };
+      if (this.isSoftwareGl) {
+        this.afterDraw(done, 16);
+      } else {
+        done();
+      }
+    });
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    if (w === this.lastW && h === this.lastH) return;
+    this.lastW = w;
+    this.lastH = h;
+    const aspect = w / h;
+
+    this.perspCamera.aspect = aspect;
+    this.perspCamera.updateProjectionMatrix();
+
+    const frustum = 2.6;
+    this.orthoCamera.left = (-frustum * aspect) / 2;
+    this.orthoCamera.right = (frustum * aspect) / 2;
+    this.orthoCamera.top = frustum / 2;
+    this.orthoCamera.bottom = -frustum / 2;
+    this.orthoCamera.updateProjectionMatrix();
+
+    this.renderer.setSize(w, h);
+    // Immediately repopulate the drawing buffer so resizes never leave a blank canvas!
+    this.controls.update();
+    this.renderer.render(this.scene, this.activeCamera);
+  }
+
+  private emitStats(): void {
+    this.onStatsCallback(
+      computeMeshStats(this.character.rig.root, this.currentConfig.shader.outlineEnabled)
+    );
+  }
+
+  public async captureScreenshotPng(transparent: boolean, resolution = 1024): Promise<Blob | null> {
+    const prevBg = this.scene.background;
+    const prevGrid = this.gridHelper.visible;
+    const prevAxes = this.axesHelper.visible;
+    const prevW = this.container.clientWidth;
+    const prevH = this.container.clientHeight;
+    const prevPr = this.renderer.getPixelRatio();
+
+    if (transparent) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+      this.gridHelper.visible = false;
+      this.axesHelper.visible = false;
+    }
+
+    const aspect = Math.max(0.5, prevW / Math.max(1, prevH));
+    const targetH = Math.min(2048, resolution);
+    const targetW = Math.round(targetH * aspect);
+
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(targetW, targetH, false);
+    this.renderer.render(this.scene, this.activeCamera);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      this.renderer.domElement.toBlob(resolve, 'image/png')
+    );
+
+    // Restore viewport
+    this.scene.background = prevBg;
+    if (!this.currentViewport.transparentBg && prevBg instanceof THREE.Color) {
+      this.renderer.setClearColor(prevBg, 1);
+    }
+    this.gridHelper.visible = prevGrid;
+    this.axesHelper.visible = prevAxes;
+    this.renderer.setPixelRatio(prevPr);
+    this.renderer.setSize(prevW, prevH, false);
+    this.requestRender();
+    return blob;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.continuousRunning = false;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.controls.dispose();
+    this.character.dispose();
+    disposeObject3D(this.contactShadow);
+    disposeObject3D(this.shadowCatcher);
+    this.gridHelper.dispose();
+    this.axesHelper.dispose();
+    this.envTexture?.dispose();
+    disposeTextureCache();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

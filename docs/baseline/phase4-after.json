@@ -1,0 +1,20 @@
+{
+  "phase": "phase4-round2",
+  "capturedAt": "2026-11-27",
+  "unitTests": { "passed": 34, "failed": 0 },
+  "consoleErrors": 0,
+  "consoleWarnings": 0,
+  "seeds": {
+    "PF-YNTR-2AAM": { "triangles": 30706, "vertices": 32025, "meshes": 78, "hair": "mohawk", "headwear": "none" },
+    "PF-7NF3-TPYH": { "triangles": 32904, "vertices": 32578, "meshes": 87, "hair": "side_part", "headwear": "cap" },
+    "PF-NMGB-WJ3E": { "triangles": 31132, "vertices": 36442, "meshes": 102, "hair": "curly_afro", "headwear": "crown" },
+    "PF-274H-U3BE": { "triangles": 33534, "vertices": 36638, "meshes": 90, "hair": "undercut", "headwear": "beanie" },
+    "PF-FUE6-5JYZ": { "triangles": 35956, "vertices": 36372, "meshes": 95, "hair": "curly_afro", "headwear": "headband" }
+  },
+  "cases": {
+    "urban_fem_beret": { "triangles": 34380, "vertices": 36363, "meshes": 93 },
+    "urban_fem_headband": { "triangles": 34130, "vertices": 37244, "meshes": 92 },
+    "ponytail_side": { "triangles": 33086, "vertices": 35562, "meshes": 91 },
+    "voxel_builder": { "triangles": 1242, "vertices": 1885, "meshes": 68 }
+  }
+}

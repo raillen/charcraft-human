@@ -1,0 +1,2604 @@
+{
+  "capturedAt": "2026-11-27T19:08:05.895Z",
+  "phase": "Phase 0 - Baseline (Before Phase 1 Fixes)",
+  "renderer": {
+    "isSoftwareGl": true,
+    "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "pixelRatio": 1,
+    "width": 1074,
+    "height": 852
+  },
+  "viewport": {
+    "projection": "perspective",
+    "showGrid": true,
+    "gridSize": 6,
+    "showAxes": false,
+    "backgroundColor": "#EAECEF",
+    "transparentBg": false,
+    "autoRotate": false,
+    "wireframe": false,
+    "lightingPreset": "studio",
+    "keyLightIntensity": 1.55,
+    "ambientIntensity": 0.72,
+    "environmentIntensity": 0.65,
+    "shadowsEnabled": true
+  },
+  "seeds": [
+    {
+      "seed": "PF-YNTR-2AAM",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 82.9,
+      "renderTimeMs": 21.4,
+      "stats": {
+        "triangles": 23758,
+        "vertices": 27118,
+        "materials": 17,
+        "meshes": 68,
+        "drawCalls": 68
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-YNTR-2AAM",
+        "body": {
+          "gender": "masculine",
+          "age": "elder",
+          "height": 1.07,
+          "weight": 1.07,
+          "musculature": 0.37,
+          "build": 0.46,
+          "headRatio": 1.06,
+          "armLength": 0.95,
+          "legLength": 0.95,
+          "shoulderWidth": 1.22,
+          "hipWidth": 0.88,
+          "handSize": 1.01,
+          "footSize": 0.99,
+          "torsoShape": "balanced",
+          "posture": "relaxed",
+          "skinColor": "#FDE2CC"
+        },
+        "head": {
+          "headShape": "square",
+          "faceWidth": 0.98,
+          "jawWidth": 1.11,
+          "chinLength": 0.96,
+          "cheekFullness": 0.38,
+          "noseStyle": "pointed",
+          "noseSize": 0.92,
+          "earStyle": "minimal",
+          "earSize": 0.97
+        },
+        "face": {
+          "freckles": 0,
+          "scar": "none",
+          "makeup": "none",
+          "makeupColor": "#D97706",
+          "facialHair": "none",
+          "facialHairColor": "#D6D8DE",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "half_closed",
+          "eyeColor": "#C98A2E",
+          "eyeScale": 1.08,
+          "eyeSpacing": 1.03,
+          "eyeHeight": -0.02,
+          "eyeRotation": 4,
+          "eyebrowStyle": "thick",
+          "eyebrowColor": "#D6D8DE",
+          "eyebrowThickness": 1.04,
+          "mouthStyle": "smirk",
+          "mouthScale": 1.05,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "neutral"
+        },
+        "hair": {
+          "style": "mohawk",
+          "texture": "straight",
+          "bangs": "spiky",
+          "sidePart": -0.43,
+          "length": 1.03,
+          "volume": 0.96,
+          "primaryColor": "#D6D8DE",
+          "secondaryColor": "#38BDF8",
+          "highlights": 0.59
+        },
+        "top": {
+          "style": "tunic",
+          "primaryColor": "#273043",
+          "secondaryColor": "#E2E8F0",
+          "accentColor": "#0EA5E9",
+          "pattern": "emblem",
+          "sleeveLength": 0.55,
+          "fit": 0.48,
+          "collarDetail": false,
+          "pocketDetail": false,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "cargo_pants",
+          "primaryColor": "#1E2430",
+          "secondaryColor": "#0EA5E9",
+          "pattern": "handpainted",
+          "length": 0.96,
+          "volume": 1.14,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "boots",
+          "primaryColor": "#334155",
+          "secondaryColor": "#E2E8F0",
+          "soleColor": "#47362A",
+          "soleHeight": 1.02,
+          "laces": false
+        },
+        "accessories": {
+          "headwear": "none",
+          "headwearColor": "#0284C7",
+          "eyewear": "none",
+          "eyewearColor": "#1F242D",
+          "neckwear": "none",
+          "neckwearColor": "#0EA5E9",
+          "back": "none",
+          "backColor": "#334155",
+          "hands": "watch",
+          "handsColor": "#1E2430",
+          "facewear": "none",
+          "facewearColor": "#1E2430",
+          "earrings": "studs",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#4A3123"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-7NF3-TPYH",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 66.5,
+      "renderTimeMs": 32.9,
+      "stats": {
+        "triangles": 28701,
+        "vertices": 29155,
+        "materials": 18,
+        "meshes": 84,
+        "drawCalls": 84
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-7NF3-TPYH",
+        "body": {
+          "gender": "masculine",
+          "age": "teen",
+          "height": 1.04,
+          "weight": 1.01,
+          "musculature": 0.42,
+          "build": 0.5,
+          "headRatio": 1.18,
+          "armLength": 1.04,
+          "legLength": 1.06,
+          "shoulderWidth": 1.19,
+          "hipWidth": 0.94,
+          "handSize": 0.96,
+          "footSize": 0.97,
+          "torsoShape": "balanced",
+          "posture": "relaxed",
+          "skinColor": "#F5CBA7"
+        },
+        "head": {
+          "headShape": "diamond",
+          "faceWidth": 0.95,
+          "jawWidth": 0.98,
+          "chinLength": 0.98,
+          "cheekFullness": 0.21,
+          "noseStyle": "wide",
+          "noseSize": 1.03,
+          "earStyle": "round",
+          "earSize": 1.07
+        },
+        "face": {
+          "freckles": 0,
+          "scar": "none",
+          "makeup": "none",
+          "makeupColor": "#8B3A62",
+          "facialHair": "stubble",
+          "facialHairColor": "#3B2314",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "half_closed",
+          "eyeColor": "#C98A2E",
+          "eyeScale": 1.07,
+          "eyeSpacing": 0.98,
+          "eyeHeight": -0.02,
+          "eyeRotation": 3,
+          "eyebrowStyle": "thick",
+          "eyebrowColor": "#3B2314",
+          "eyebrowThickness": 1.2,
+          "mouthStyle": "neutral",
+          "mouthScale": 1.1,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "confident"
+        },
+        "hair": {
+          "style": "side_part",
+          "texture": "curly",
+          "bangs": "straight",
+          "sidePart": 0.13,
+          "length": 1.19,
+          "volume": 0.93,
+          "primaryColor": "#3B2314",
+          "secondaryColor": "#4A4E69",
+          "highlights": 0.35
+        },
+        "top": {
+          "style": "tshirt",
+          "primaryColor": "#2A9D8F",
+          "secondaryColor": "#F4A261",
+          "accentColor": "#E76F51",
+          "pattern": "handpainted",
+          "sleeveLength": 0.7,
+          "fit": 0.51,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "overalls",
+          "primaryColor": "#264653",
+          "secondaryColor": "#E76F51",
+          "pattern": "solid",
+          "length": 0.81,
+          "volume": 1.02,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "high_tops",
+          "primaryColor": "#E63946",
+          "secondaryColor": "#F4A261",
+          "soleColor": "#E8EAEE",
+          "soleHeight": 1.01,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "cap",
+          "headwearColor": "#E9C46A",
+          "eyewear": "none",
+          "eyewearColor": "#D4A373",
+          "neckwear": "none",
+          "neckwearColor": "#E76F51",
+          "back": "none",
+          "backColor": "#E63946",
+          "hands": "watch",
+          "handsColor": "#264653",
+          "facewear": "none",
+          "facewearColor": "#264653",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "none",
+          "beltColor": "#4A3123"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-NMGB-WJ3E",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 134.8,
+      "renderTimeMs": 759.1,
+      "stats": {
+        "triangles": 27568,
+        "vertices": 37080,
+        "materials": 20,
+        "meshes": 106,
+        "drawCalls": 106
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-NMGB-WJ3E",
+        "body": {
+          "gender": "feminine",
+          "age": "elder",
+          "height": 0.91,
+          "weight": 0.89,
+          "musculature": 0.21,
+          "build": 0.42,
+          "headRatio": 0.98,
+          "armLength": 1.04,
+          "legLength": 1.06,
+          "shoulderWidth": 0.85,
+          "hipWidth": 1.16,
+          "handSize": 1,
+          "footSize": 0.97,
+          "torsoShape": "balanced",
+          "posture": "heroic",
+          "skinColor": "#FDE2CC"
+        },
+        "head": {
+          "headShape": "round",
+          "faceWidth": 0.96,
+          "jawWidth": 0.9,
+          "chinLength": 1.07,
+          "cheekFullness": 0.67,
+          "noseStyle": "button",
+          "noseSize": 0.88,
+          "earStyle": "normal",
+          "earSize": 1.07
+        },
+        "face": {
+          "freckles": 0.37,
+          "scar": "none",
+          "makeup": "blush",
+          "makeupColor": "#E58A7E",
+          "facialHair": "none",
+          "facialHairColor": "#D6D8DE",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "large_cartoon",
+          "eyeColor": "#2E6F95",
+          "eyeScale": 1.05,
+          "eyeSpacing": 1,
+          "eyeHeight": -0.03,
+          "eyeRotation": 1,
+          "eyebrowStyle": "natural",
+          "eyebrowColor": "#D6D8DE",
+          "eyebrowThickness": 0.83,
+          "mouthStyle": "grin",
+          "mouthScale": 1.03,
+          "mouthHeight": 0.01,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "curly_afro",
+          "texture": "coily",
+          "bangs": "side_swept",
+          "sidePart": -0.53,
+          "length": 0.93,
+          "volume": 1.1,
+          "primaryColor": "#D6D8DE",
+          "secondaryColor": "#9C5B3E",
+          "highlights": 0.54
+        },
+        "top": {
+          "style": "sweater",
+          "primaryColor": "#3A5A40",
+          "secondaryColor": "#A3B18A",
+          "accentColor": "#DDA15E",
+          "pattern": "stripes_h",
+          "sleeveLength": 0.71,
+          "fit": 0.18,
+          "collarDetail": false,
+          "pocketDetail": false,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "skirt_long",
+          "primaryColor": "#432818",
+          "secondaryColor": "#DDA15E",
+          "pattern": "stripes_v",
+          "length": 0.9,
+          "volume": 1.06,
+          "cuffDetail": false,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "high_tops",
+          "primaryColor": "#582F0E",
+          "secondaryColor": "#A3B18A",
+          "soleColor": "#47362A",
+          "soleHeight": 0.96,
+          "laces": false
+        },
+        "accessories": {
+          "headwear": "crown",
+          "headwearColor": "#BC6C25",
+          "eyewear": "sunglasses",
+          "eyewearColor": "#D4A373",
+          "neckwear": "none",
+          "neckwearColor": "#DDA15E",
+          "back": "cape",
+          "backColor": "#582F0E",
+          "hands": "none",
+          "handsColor": "#E9C46A",
+          "facewear": "none",
+          "facewearColor": "#432818",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "sash",
+          "beltColor": "#4A3123"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-274H-U3BE",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 59.9,
+      "renderTimeMs": 19.2,
+      "stats": {
+        "triangles": 29695,
+        "vertices": 33275,
+        "materials": 19,
+        "meshes": 82,
+        "drawCalls": 82
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-274H-U3BE",
+        "body": {
+          "gender": "masculine",
+          "age": "adult",
+          "height": 1.1,
+          "weight": 0.9,
+          "musculature": 0.59,
+          "build": 0.49,
+          "headRatio": 1.01,
+          "armLength": 1.03,
+          "legLength": 0.99,
+          "shoulderWidth": 1.15,
+          "hipWidth": 0.88,
+          "handSize": 1.11,
+          "footSize": 0.98,
+          "torsoShape": "athletic",
+          "posture": "heroic",
+          "skinColor": "#A66A3E"
+        },
+        "head": {
+          "headShape": "square",
+          "faceWidth": 1.06,
+          "jawWidth": 1.1,
+          "chinLength": 0.94,
+          "cheekFullness": 0.27,
+          "noseStyle": "straight",
+          "noseSize": 0.96,
+          "earStyle": "minimal",
+          "earSize": 0.88
+        },
+        "face": {
+          "freckles": 0,
+          "scar": "none",
+          "makeup": "none",
+          "makeupColor": "#D97706",
+          "facialHair": "full_beard",
+          "facialHairColor": "#D9D5CE",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "large_cartoon",
+          "eyeColor": "#3B2820",
+          "eyeScale": 0.94,
+          "eyeSpacing": 0.97,
+          "eyeHeight": -0.03,
+          "eyeRotation": -4,
+          "eyebrowStyle": "arched",
+          "eyebrowColor": "#D9D5CE",
+          "eyebrowThickness": 1.19,
+          "mouthStyle": "grin",
+          "mouthScale": 1.06,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "undercut",
+          "texture": "coily",
+          "bangs": "none",
+          "sidePart": 0.48,
+          "length": 1.05,
+          "volume": 1.04,
+          "primaryColor": "#D9D5CE",
+          "secondaryColor": "#4A4E69",
+          "highlights": 0
+        },
+        "top": {
+          "style": "sweater",
+          "primaryColor": "#2A9D8F",
+          "secondaryColor": "#F4A261",
+          "accentColor": "#E76F51",
+          "pattern": "solid",
+          "sleeveLength": 0.32,
+          "fit": 0.53,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "overalls",
+          "primaryColor": "#264653",
+          "secondaryColor": "#E76F51",
+          "pattern": "solid",
+          "length": 0.82,
+          "volume": 1.1,
+          "cuffDetail": false,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "sneakers",
+          "primaryColor": "#E63946",
+          "secondaryColor": "#F4A261",
+          "soleColor": "#E8EAEE",
+          "soleHeight": 0.97,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "beanie",
+          "headwearColor": "#E9C46A",
+          "eyewear": "none",
+          "eyewearColor": "#D4A373",
+          "neckwear": "scarf",
+          "neckwearColor": "#E76F51",
+          "back": "none",
+          "backColor": "#E63946",
+          "hands": "none",
+          "handsColor": "#264653",
+          "facewear": "none",
+          "facewearColor": "#264653",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#4A3123"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-FUE6-5JYZ",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 49,
+      "renderTimeMs": 39.6,
+      "stats": {
+        "triangles": 32496,
+        "vertices": 36684,
+        "materials": 22,
+        "meshes": 105,
+        "drawCalls": 105
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-FUE6-5JYZ",
+        "body": {
+          "gender": "masculine",
+          "age": "teen",
+          "height": 1.01,
+          "weight": 0.91,
+          "musculature": 0.58,
+          "build": 0.66,
+          "headRatio": 1.11,
+          "armLength": 0.95,
+          "legLength": 1.01,
+          "shoulderWidth": 1.05,
+          "hipWidth": 0.97,
+          "handSize": 1.11,
+          "footSize": 1.08,
+          "torsoShape": "broad",
+          "posture": "upright",
+          "skinColor": "#422515"
+        },
+        "head": {
+          "headShape": "square",
+          "faceWidth": 1.06,
+          "jawWidth": 1.03,
+          "chinLength": 1.08,
+          "cheekFullness": 0.29,
+          "noseStyle": "straight",
+          "noseSize": 0.99,
+          "earStyle": "minimal",
+          "earSize": 1
+        },
+        "face": {
+          "freckles": 0,
+          "scar": "chin_nick",
+          "makeup": "none",
+          "makeupColor": "#C95D63",
+          "facialHair": "mustache",
+          "facialHairColor": "#8C5A34",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "expressive",
+          "eyeColor": "#3B2820",
+          "eyeScale": 1.06,
+          "eyeSpacing": 1.06,
+          "eyeHeight": -0.04,
+          "eyeRotation": 0,
+          "eyebrowStyle": "arched",
+          "eyebrowColor": "#8C5A34",
+          "eyebrowThickness": 1.2,
+          "mouthStyle": "neutral",
+          "mouthScale": 0.96,
+          "mouthHeight": -0.02,
+          "lipColor": "#C46C5E",
+          "expression": "confident"
+        },
+        "hair": {
+          "style": "curly_afro",
+          "texture": "curly",
+          "bangs": "straight",
+          "sidePart": -0.5,
+          "length": 0.97,
+          "volume": 1.04,
+          "primaryColor": "#8C5A34",
+          "secondaryColor": "#3E434F",
+          "highlights": 0.55
+        },
+        "top": {
+          "style": "tunic",
+          "primaryColor": "#D94F3D",
+          "secondaryColor": "#22262E",
+          "accentColor": "#F2C14E",
+          "pattern": "solid",
+          "sleeveLength": 0.65,
+          "fit": 0.61,
+          "collarDetail": false,
+          "pocketDetail": false,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "cargo_pants",
+          "primaryColor": "#2B303A",
+          "secondaryColor": "#F2C14E",
+          "pattern": "solid",
+          "length": 0.82,
+          "volume": 1,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "loafers",
+          "primaryColor": "#F7F8FA",
+          "secondaryColor": "#22262E",
+          "soleColor": "#23252A",
+          "soleHeight": 1.02,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "headband",
+          "headwearColor": "#3A86FF",
+          "eyewear": "none",
+          "eyewearColor": "#1F242D",
+          "neckwear": "scarf",
+          "neckwearColor": "#F2C14E",
+          "back": "none",
+          "backColor": "#F7F8FA",
+          "hands": "gloves",
+          "handsColor": "#2B303A",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "studs",
+          "earringsColor": "#E9C46A",
+          "belt": "classic",
+          "beltColor": "#4A3123"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "presets": [
+    {
+      "seed": "PF-INDIE-2026",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 41.5,
+      "renderTimeMs": 19.1,
+      "stats": {
+        "triangles": 33226,
+        "vertices": 40099,
+        "materials": 21,
+        "meshes": 97,
+        "drawCalls": 97
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-INDIE-2026",
+        "body": {
+          "gender": "masculine",
+          "age": "adult",
+          "height": 1.02,
+          "weight": 1,
+          "musculature": 0.45,
+          "build": 0.5,
+          "headRatio": 1.04,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 1.06,
+          "hipWidth": 0.96,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "athletic",
+          "posture": "upright",
+          "skinColor": "#F1C29B"
+        },
+        "head": {
+          "headShape": "oval",
+          "faceWidth": 1,
+          "jawWidth": 0.96,
+          "chinLength": 0.98,
+          "cheekFullness": 0.38,
+          "noseStyle": "straight",
+          "noseSize": 0.96,
+          "earStyle": "normal",
+          "earSize": 0.96
+        },
+        "face": {
+          "freckles": 0.12,
+          "scar": "none",
+          "makeup": "none",
+          "makeupColor": "#E58A7E",
+          "facialHair": "none",
+          "facialHairColor": "#4A2C1D",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "expressive",
+          "eyeColor": "#2E6F95",
+          "eyeScale": 1.04,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "natural",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "smile",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "side_part",
+          "texture": "wavy",
+          "bangs": "side_swept",
+          "sidePart": 0.35,
+          "length": 1,
+          "volume": 1.04,
+          "primaryColor": "#3E2417",
+          "secondaryColor": "#6B402A",
+          "highlights": 0.4
+        },
+        "top": {
+          "style": "jacket",
+          "primaryColor": "#2C5E80",
+          "secondaryColor": "#F2EFE4",
+          "accentColor": "#D96B4F",
+          "pattern": "handpainted",
+          "sleeveLength": 0.95,
+          "fit": 0.42,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "cargo_pants",
+          "primaryColor": "#373D52",
+          "secondaryColor": "#272C3D",
+          "pattern": "denim",
+          "length": 0.98,
+          "volume": 1,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "boots",
+          "primaryColor": "#7A422B",
+          "secondaryColor": "#4D281A",
+          "soleColor": "#23201E",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "none",
+          "headwearColor": "#D96B4F",
+          "eyewear": "none",
+          "eyewearColor": "#2A2E35",
+          "neckwear": "scarf",
+          "neckwearColor": "#D96B4F",
+          "back": "backpack",
+          "backColor": "#9F5D3A",
+          "hands": "watch",
+          "handsColor": "#3A3F4B",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#52341F"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-HQ-ALCH7",
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 36.6,
+      "renderTimeMs": 340,
+      "stats": {
+        "triangles": 32309,
+        "vertices": 30821,
+        "materials": 25,
+        "meshes": 117,
+        "drawCalls": 117
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-HQ-ALCH7",
+        "body": {
+          "gender": "feminine",
+          "age": "adult",
+          "height": 0.97,
+          "weight": 0.92,
+          "musculature": 0.18,
+          "build": 0.5,
+          "headRatio": 1.04,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 0.9,
+          "hipWidth": 1.1,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "pear",
+          "posture": "upright",
+          "skinColor": "#D99B6C"
+        },
+        "head": {
+          "headShape": "heart",
+          "faceWidth": 1,
+          "jawWidth": 0.84,
+          "chinLength": 0.98,
+          "cheekFullness": 0.52,
+          "noseStyle": "button",
+          "noseSize": 0.96,
+          "earStyle": "pointed",
+          "earSize": 1.08
+        },
+        "face": {
+          "freckles": 0.3,
+          "scar": "none",
+          "makeup": "eyeliner",
+          "makeupColor": "#8B3A62",
+          "facialHair": "none",
+          "facialHairColor": "#4A2C1D",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "anime",
+          "eyeColor": "#D98E2B",
+          "eyeScale": 1.12,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "arched",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "smile",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C45B6A",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "braids",
+          "texture": "wavy",
+          "bangs": "curtain",
+          "sidePart": 0.35,
+          "length": 1.18,
+          "volume": 1.04,
+          "primaryColor": "#2A1D3D",
+          "secondaryColor": "#7B5EA7",
+          "highlights": 0.55
+        },
+        "top": {
+          "style": "tunic",
+          "primaryColor": "#36584D",
+          "secondaryColor": "#F5ECDA",
+          "accentColor": "#D9A462",
+          "pattern": "handpainted",
+          "sleeveLength": 0.95,
+          "fit": 0.32,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "skirt_long",
+          "primaryColor": "#253C37",
+          "secondaryColor": "#D9A462",
+          "pattern": "handpainted",
+          "length": 0.98,
+          "volume": 1.16,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "boots",
+          "primaryColor": "#5C3A21",
+          "secondaryColor": "#D9A462",
+          "soleColor": "#26180F",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "wizard_hat",
+          "headwearColor": "#2B3B45",
+          "eyewear": "round_glasses",
+          "eyewearColor": "#D4A373",
+          "neckwear": "necklace",
+          "neckwearColor": "#E9C46A",
+          "back": "cape",
+          "backColor": "#8C2F39",
+          "hands": "bracelets",
+          "handsColor": "#E9C46A",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "drops",
+          "earringsColor": "#E9C46A",
+          "belt": "sash",
+          "beltColor": "#D9A462"
+        },
+        "materials": {
+          "polyDensity": 1.35,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.72
+        },
+        "shader": {
+          "activeShader": "hand_painted",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.1,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.5,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-CHIC-24",
+      "artStyle": "highpoly",
+      "shader": "cel",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 156.5,
+      "renderTimeMs": 160,
+      "stats": {
+        "triangles": 28378,
+        "vertices": 31909,
+        "materials": 24,
+        "meshes": 77,
+        "drawCalls": 154
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-CHIC-24",
+        "body": {
+          "gender": "feminine",
+          "age": "teen",
+          "height": 0.96,
+          "weight": 0.9,
+          "musculature": 0.16,
+          "build": 0.5,
+          "headRatio": 1.08,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 0.88,
+          "hipWidth": 1.08,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "athletic",
+          "posture": "relaxed",
+          "skinColor": "#F5CBA7"
+        },
+        "head": {
+          "headShape": "heart",
+          "faceWidth": 1,
+          "jawWidth": 0.84,
+          "chinLength": 0.98,
+          "cheekFullness": 0.38,
+          "noseStyle": "button",
+          "noseSize": 0.96,
+          "earStyle": "normal",
+          "earSize": 0.96
+        },
+        "face": {
+          "freckles": 0.18,
+          "scar": "none",
+          "makeup": "lipstick",
+          "makeupColor": "#C84B5A",
+          "facialHair": "none",
+          "facialHairColor": "#4A2C1D",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "expressive",
+          "eyeColor": "#4A7C59",
+          "eyeScale": 1.12,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "arched",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "smile",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C84B5A",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "wavy_shoulder",
+          "texture": "wavy",
+          "bangs": "side_swept",
+          "sidePart": 0.35,
+          "length": 1.1,
+          "volume": 1.06,
+          "primaryColor": "#6C3B2A",
+          "secondaryColor": "#A66A3E",
+          "highlights": 0.45
+        },
+        "top": {
+          "style": "sweater",
+          "primaryColor": "#E8DFD5",
+          "secondaryColor": "#B84A58",
+          "accentColor": "#D4A373",
+          "pattern": "knit",
+          "sleeveLength": 0.92,
+          "fit": 0.35,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "skirt_short",
+          "primaryColor": "#8C3141",
+          "secondaryColor": "#E8DFD5",
+          "pattern": "plaid",
+          "length": 0.98,
+          "volume": 1.14,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "loafers",
+          "primaryColor": "#3A2622",
+          "secondaryColor": "#D4A373",
+          "soleColor": "#1E1614",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "beret",
+          "headwearColor": "#8C3141",
+          "eyewear": "none",
+          "eyewearColor": "#2A2E35",
+          "neckwear": "choker",
+          "neckwearColor": "#2B2426",
+          "back": "satchel",
+          "backColor": "#6D4332",
+          "hands": "bracelets",
+          "handsColor": "#E9C46A",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "hoops",
+          "earringsColor": "#E9C46A",
+          "belt": "classic",
+          "beltColor": "#3A2622"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "cel",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": true,
+          "outlineThickness": 0.01,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-GUARD-09",
+      "artStyle": "highpoly",
+      "shader": "standard",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 48,
+      "renderTimeMs": 432.1,
+      "stats": {
+        "triangles": 30549,
+        "vertices": 33640,
+        "materials": 20,
+        "meshes": 94,
+        "drawCalls": 94
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-GUARD-09",
+        "body": {
+          "gender": "masculine",
+          "age": "adult",
+          "height": 1.1,
+          "weight": 1,
+          "musculature": 0.82,
+          "build": 0.5,
+          "headRatio": 1.04,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 1.2,
+          "hipWidth": 0.96,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "broad",
+          "posture": "heroic",
+          "skinColor": "#D99B6C"
+        },
+        "head": {
+          "headShape": "oval",
+          "faceWidth": 1,
+          "jawWidth": 0.96,
+          "chinLength": 0.98,
+          "cheekFullness": 0.38,
+          "noseStyle": "straight",
+          "noseSize": 0.96,
+          "earStyle": "normal",
+          "earSize": 0.96
+        },
+        "face": {
+          "freckles": 0.12,
+          "scar": "cheek_cross",
+          "makeup": "none",
+          "makeupColor": "#E58A7E",
+          "facialHair": "full_beard",
+          "facialHairColor": "#5B3A29",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "determined",
+          "eyeColor": "#4A7C59",
+          "eyeScale": 1.04,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "thick",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "neutral",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "undercut",
+          "texture": "wavy",
+          "bangs": "side_swept",
+          "sidePart": 0.35,
+          "length": 1,
+          "volume": 1.04,
+          "primaryColor": "#5B3A29",
+          "secondaryColor": "#8C6249",
+          "highlights": 0.4
+        },
+        "top": {
+          "style": "armor_chest",
+          "primaryColor": "#6E7A8A",
+          "secondaryColor": "#2F3E54",
+          "accentColor": "#D9A441",
+          "pattern": "leather",
+          "sleeveLength": 0.95,
+          "fit": 0.42,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.32,
+          "materialMetalness": 0.65
+        },
+        "bottom": {
+          "style": "pants",
+          "primaryColor": "#2B3442",
+          "secondaryColor": "#272C3D",
+          "pattern": "leather",
+          "length": 0.98,
+          "volume": 1,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "combat_boots",
+          "primaryColor": "#4A3525",
+          "secondaryColor": "#4D281A",
+          "soleColor": "#1E1A18",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "helmet",
+          "headwearColor": "#6E7A8A",
+          "eyewear": "none",
+          "eyewearColor": "#2A2E35",
+          "neckwear": "none",
+          "neckwearColor": "#D96B4F",
+          "back": "cape",
+          "backColor": "#9B2226",
+          "hands": "gloves",
+          "handsColor": "#4A3525",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#4A3525"
+        },
+        "materials": {
+          "polyDensity": 1.35,
+          "textureResolution": 512,
+          "textureFilter": "linear",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "standard",
+          "lightIntensity": 1.2,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-VOXEL-101",
+      "artStyle": "voxel",
+      "shader": "standard",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 11.8,
+      "renderTimeMs": 59.1,
+      "stats": {
+        "triangles": 1642,
+        "vertices": 2138,
+        "materials": 19,
+        "meshes": 79,
+        "drawCalls": 79
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "voxel",
+        "seed": "PF-VOXEL-101",
+        "body": {
+          "gender": "masculine",
+          "age": "adult",
+          "height": 1.02,
+          "weight": 1,
+          "musculature": 0.45,
+          "build": 0.5,
+          "headRatio": 1.14,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 1.06,
+          "hipWidth": 0.96,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "athletic",
+          "posture": "upright",
+          "skinColor": "#E8B48B"
+        },
+        "head": {
+          "headShape": "blocky",
+          "faceWidth": 1,
+          "jawWidth": 0.96,
+          "chinLength": 0.98,
+          "cheekFullness": 0.38,
+          "noseStyle": "flat",
+          "noseSize": 0.96,
+          "earStyle": "normal",
+          "earSize": 0.96
+        },
+        "face": {
+          "freckles": 0.12,
+          "scar": "none",
+          "makeup": "none",
+          "makeupColor": "#E58A7E",
+          "facialHair": "none",
+          "facialHairColor": "#4A2C1D",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "pixel",
+          "eyeColor": "#2B7A78",
+          "eyeScale": 1.04,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "pixel",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "grin",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "short_crop",
+          "texture": "wavy",
+          "bangs": "side_swept",
+          "sidePart": 0.35,
+          "length": 1,
+          "volume": 1.04,
+          "primaryColor": "#3B2314",
+          "secondaryColor": "#5C3924",
+          "highlights": 0.4
+        },
+        "top": {
+          "style": "overall_top",
+          "primaryColor": "#D94F3D",
+          "secondaryColor": "#2B5B84",
+          "accentColor": "#F4C95D",
+          "pattern": "plaid",
+          "sleeveLength": 0.95,
+          "fit": 0.42,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "overalls",
+          "primaryColor": "#2B5B84",
+          "secondaryColor": "#272C3D",
+          "pattern": "denim",
+          "length": 0.98,
+          "volume": 1,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "boots",
+          "primaryColor": "#6B3E26",
+          "secondaryColor": "#4D281A",
+          "soleColor": "#231F20",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "cap",
+          "headwearColor": "#D94F3D",
+          "eyewear": "none",
+          "eyewearColor": "#2A2E35",
+          "neckwear": "none",
+          "neckwearColor": "#D96B4F",
+          "back": "backpack",
+          "backColor": "#C68642",
+          "hands": "watch",
+          "handsColor": "#3A3F4B",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#52341F"
+        },
+        "materials": {
+          "polyDensity": 1.25,
+          "textureResolution": 64,
+          "textureFilter": "nearest",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "standard",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0,
+          "grain": 0.03,
+          "posterize": 0,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0,
+          "ps1AffineWarp": 0,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "seed": "PF-PS1-1998",
+      "artStyle": "highpoly",
+      "shader": "retro_ps1",
+      "camera": "threeQuarter",
+      "pose": "neutral",
+      "renderer": {
+        "isSoftwareGl": true,
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "pixelRatio": 1,
+        "width": 1074,
+        "height": 852
+      },
+      "buildTimeMs": 64.7,
+      "renderTimeMs": 702,
+      "stats": {
+        "triangles": 26006,
+        "vertices": 37889,
+        "materials": 22,
+        "meshes": 100,
+        "drawCalls": 100
+      },
+      "config": {
+        "assetCategory": "human",
+        "artStyle": "highpoly",
+        "seed": "PF-PS1-1998",
+        "body": {
+          "gender": "masculine",
+          "age": "adult",
+          "height": 1.02,
+          "weight": 1,
+          "musculature": 0.65,
+          "build": 0.5,
+          "headRatio": 0.98,
+          "armLength": 1,
+          "legLength": 1.02,
+          "shoulderWidth": 1.14,
+          "hipWidth": 0.96,
+          "handSize": 1,
+          "footSize": 1,
+          "torsoShape": "athletic",
+          "posture": "upright",
+          "skinColor": "#E5B28A"
+        },
+        "head": {
+          "headShape": "square",
+          "faceWidth": 1,
+          "jawWidth": 1.06,
+          "chinLength": 0.98,
+          "cheekFullness": 0.38,
+          "noseStyle": "pointed",
+          "noseSize": 0.96,
+          "earStyle": "normal",
+          "earSize": 0.96
+        },
+        "face": {
+          "freckles": 0,
+          "scar": "eye_slash",
+          "makeup": "none",
+          "makeupColor": "#E58A7E",
+          "facialHair": "stubble",
+          "facialHairColor": "#4A2C1D",
+          "technique": "auto"
+        },
+        "eyes": {
+          "eyeStyle": "determined",
+          "eyeColor": "#4A6FA5",
+          "eyeScale": 1.04,
+          "eyeSpacing": 1,
+          "eyeHeight": 0,
+          "eyeRotation": 0,
+          "eyebrowStyle": "angry",
+          "eyebrowColor": "#3E2519",
+          "eyebrowThickness": 1.05,
+          "mouthStyle": "smirk",
+          "mouthScale": 1,
+          "mouthHeight": 0,
+          "lipColor": "#C46C5E",
+          "expression": "happy"
+        },
+        "hair": {
+          "style": "spiky",
+          "texture": "wavy",
+          "bangs": "side_swept",
+          "sidePart": 0.35,
+          "length": 1,
+          "volume": 1.04,
+          "primaryColor": "#262A34",
+          "secondaryColor": "#485063",
+          "highlights": 0.4
+        },
+        "top": {
+          "style": "vest",
+          "primaryColor": "#2B4C59",
+          "secondaryColor": "#1E242B",
+          "accentColor": "#E9C46A",
+          "pattern": "camo",
+          "sleeveLength": 0.95,
+          "fit": 0.42,
+          "collarDetail": true,
+          "pocketDetail": true,
+          "materialRoughness": 0.68,
+          "materialMetalness": 0.06
+        },
+        "bottom": {
+          "style": "cargo_pants",
+          "primaryColor": "#232830",
+          "secondaryColor": "#272C3D",
+          "pattern": "solid",
+          "length": 0.98,
+          "volume": 1,
+          "cuffDetail": true,
+          "materialRoughness": 0.8
+        },
+        "footwear": {
+          "style": "combat_boots",
+          "primaryColor": "#1C1E22",
+          "secondaryColor": "#4D281A",
+          "soleColor": "#101214",
+          "soleHeight": 1,
+          "laces": true
+        },
+        "accessories": {
+          "headwear": "headband",
+          "headwearColor": "#B8332A",
+          "eyewear": "visor",
+          "eyewearColor": "#38BDF8",
+          "neckwear": "none",
+          "neckwearColor": "#D96B4F",
+          "back": "satchel",
+          "backColor": "#47433E",
+          "hands": "fingerless",
+          "handsColor": "#22252A",
+          "facewear": "none",
+          "facewearColor": "#2B303A",
+          "earrings": "none",
+          "earringsColor": "#E9C46A",
+          "belt": "utility",
+          "beltColor": "#52341F"
+        },
+        "materials": {
+          "polyDensity": 0.72,
+          "textureResolution": 128,
+          "textureFilter": "nearest",
+          "skinRoughness": 0.64,
+          "clothDetailStrength": 0.6,
+          "seamDetail": true,
+          "handPaintedShading": 0.62
+        },
+        "shader": {
+          "activeShader": "retro_ps1",
+          "lightIntensity": 1.12,
+          "shadowSteps": 3,
+          "outlineEnabled": false,
+          "outlineThickness": 0.012,
+          "outlineColor": "#1E222B",
+          "saturation": 1.06,
+          "contrast": 1.04,
+          "dithering": 0.58,
+          "grain": 0.03,
+          "posterize": 12,
+          "specularStrength": 0.32,
+          "virtualResolution": 256,
+          "aoStrength": 0.48,
+          "ps1VertexSnap": 0.55,
+          "ps1AffineWarp": 0.35,
+          "ps1Jitter": 0
+        },
+        "rig": {
+          "pose": "neutral",
+          "animation": "idle",
+          "animationSpeed": 1,
+          "isPlaying": false,
+          "showSkeleton": false,
+          "customJoints": {
+            "hips": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "spine": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "head": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "upperArmL": {
+              "x": 0,
+              "y": 0,
+              "z": 12
+            },
+            "upperArmR": {
+              "x": 0,
+              "y": 0,
+              "z": -12
+            },
+            "forearmL": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "forearmR": {
+              "x": -10,
+              "y": 0,
+              "z": 0
+            },
+            "thighL": {
+              "x": 0,
+              "y": 0,
+              "z": 2
+            },
+            "thighR": {
+              "x": 0,
+              "y": 0,
+              "z": -2
+            },
+            "shinL": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "shinR": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

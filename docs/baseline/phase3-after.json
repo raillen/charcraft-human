@@ -1,0 +1,21 @@
+{
+  "phase": "phase3-round2",
+  "capturedAt": "2026-11-27",
+  "unitTests": { "passed": 30, "failed": 0 },
+  "consoleErrors": 0,
+  "seeds": {
+    "PF-YNTR-2AAM": { "triangles": 28674, "vertices": 31083, "meshes": 76 },
+    "PF-7NF3-TPYH": { "triangles": 34017, "vertices": 33328, "meshes": 92 },
+    "PF-NMGB-WJ3E": { "triangles": 32974, "vertices": 41348, "meshes": 122 },
+    "PF-274H-U3BE": { "triangles": 35079, "vertices": 37590, "meshes": 96 },
+    "PF-FUE6-5JYZ": { "triangles": 37908, "vertices": 41273, "meshes": 115 }
+  },
+  "cases": {
+    "heart_slim_anime": { "triangles": 32848, "vertices": 35643, "meshes": 90 },
+    "diamond_angry_geom": { "triangles": 38806, "vertices": 44587, "meshes": 108 },
+    "square_wide_glasses": { "triangles": 42850, "vertices": 55515, "meshes": 120 },
+    "urban_fem": { "triangles": 33784, "vertices": 36245, "meshes": 93 },
+    "voxel_builder": { "triangles": 1642, "vertices": 2198, "meshes": 79 },
+    "retro_ps1": { "triangles": 29998, "vertices": 41141, "meshes": 112 }
+  }
+}

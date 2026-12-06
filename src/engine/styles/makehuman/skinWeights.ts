@@ -1,0 +1,93 @@
+/**
+ * F3.1 — real MakeHuman skinning weights (CC0 default_weights.mhw) aggregated
+ * onto the canonical rig bone names, replacing proximity auto-skinning.
+ */
+
+const FINGER_MH: Record<string, number> = { Thumb: 1, Index: 2, Middle: 3, Ring: 4, Pinky: 5 };
+
+function toes(side: string): string[] {
+  const out: string[] = [];
+  for (let t = 1; t <= 5; t++) for (let k = 1; k <= 3; k++) out.push(`toe${t}-${k}.${side}`);
+  return out;
+}
+
+/** MakeHuman bone names folded into one canonical bone. */
+export function mhNamesFor(canonical: string): string[] {
+  const side = canonical.endsWith('_L') ? 'L' : canonical.endsWith('_R') ? 'R' : null;
+  const base = side ? canonical.slice(0, -2) : canonical;
+  if (side) {
+    const finger = /^(Thumb|Index|Middle|Ring|Pinky)_0([1-3])$/.exec(base);
+    if (finger) return [`finger${FINGER_MH[finger[1]]}-${finger[2]}.${side}`];
+    switch (base) {
+      case 'Shoulder': return [`clavicle.${side}`, `shoulder01.${side}`];
+      case 'UpperArm': return [`upperarm01.${side}`, `upperarm02.${side}`];
+      case 'Forearm': return [`lowerarm01.${side}`, `lowerarm02.${side}`];
+      case 'Hand': return [`wrist.${side}`, `metacarpal1.${side}`, `metacarpal2.${side}`, `metacarpal3.${side}`, `metacarpal4.${side}`];
+      case 'Thigh': return [`upperleg01.${side}`, `upperleg02.${side}`];
+      case 'Shin': return [`lowerleg01.${side}`, `lowerleg02.${side}`];
+      case 'Foot': return [`foot.${side}`, ...toes(side)];
+      default: return [];
+    }
+  }
+  switch (canonical) {
+    case 'Hips': return ['root', 'pelvis.L', 'pelvis.R'];
+    case 'Spine': return ['spine05', 'spine04', 'spine03'];
+    case 'Chest': return ['spine01', 'spine02', 'breast.L', 'breast.R', 'levator05.L', 'levator05.R', 'levator06.L', 'levator06.R', 'special04'];
+    case 'Neck': return ['neck01', 'neck02', 'neck03'];
+    case 'Head': return [
+      'head', 'jaw', 'eye.L', 'eye.R', 'oculi01.L', 'oculi01.R',
+      'orbicularis03.L', 'orbicularis03.R', 'orbicularis04.L', 'orbicularis04.R',
+      'oris01', 'oris03.L', 'oris03.R', 'oris05', 'oris07.L', 'oris07.R',
+      'risorius03.L', 'risorius03.R', 'special05.L', 'special05.R',
+      'tongue00', 'tongue01', 'tongue02', 'tongue03', 'tongue04',
+      'tongue05.L', 'tongue05.R', 'tongue06.L', 'tongue06.R', 'tongue07.L', 'tongue07.R',
+    ];
+    default: return [];
+  }
+}
+
+export interface SkinAttributes {
+  skinIndex: Uint16Array;
+  skinWeight: Float32Array;
+}
+
+/**
+ * Aggregates official weights onto canonical bones (top-4, normalized).
+ * Returns null when weights are unavailable or any vertex ends up unweighted,
+ * so the caller can fall back to proximity skinning.
+ */
+export function buildRealSkinWeights(
+  map: Int32Array,
+  vertexCount: number,
+  weights: Record<string, Array<[number, number]>>,
+  boneNames: string[]
+): SkinAttributes | null {
+  const reverse = new Map<string, number>();
+  boneNames.forEach((name, ci) => {
+    for (const mh of mhNamesFor(name)) reverse.set(mh, ci);
+  });
+  const acc: Array<Map<number, number>> = Array.from({ length: vertexCount }, () => new Map());
+  for (const [mhBone, pairs] of Object.entries(weights)) {
+    const ci = reverse.get(mhBone);
+    if (ci === undefined) continue;
+    for (const [gi, w] of pairs) {
+      const li = map[gi];
+      if (li < 0 || li >= vertexCount) continue;
+      acc[li].set(ci, (acc[li].get(ci) ?? 0) + w);
+    }
+  }
+  const skinIndex = new Uint16Array(vertexCount * 4);
+  const skinWeight = new Float32Array(vertexCount * 4);
+  for (let v = 0; v < vertexCount; v++) {
+    const entries = [...acc[v].entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (entries.length === 0) return null;
+    let sum = 0;
+    for (const [, w] of entries) sum += w;
+    for (let k = 0; k < 4; k++) {
+      const e = entries[k];
+      skinIndex[v * 4 + k] = e ? e[0] : entries[0][0];
+      skinWeight[v * 4 + k] = e && sum > 0 ? e[1] / sum : 0;
+    }
+  }
+  return { skinIndex, skinWeight };
+}

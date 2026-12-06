@@ -1,0 +1,486 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ExportModal } from './components/ExportModal';
+import { InspectorPanel } from './components/InspectorPanel';
+import { ACCORDION_IDS, AccordionId } from './components/inspector/sectionMeta';
+import { QuickExportFormat } from './components/inspector/types';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { TopToolbar } from './components/TopToolbar';
+import { ViewportOverlay } from './components/ViewportOverlay';
+import { ColorPalette } from './core/catalog';
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+} from './core/history';
+import {
+  applyArtStyleIdentity,
+  enforceCompatibility,
+  generateSeedCode,
+  randomizeCharacter,
+} from './core/prng';
+import { applyColorPalette, resolveShaderSelection } from './core/configUpdate';
+import { createQuickExportOptions, resolveExportFileName } from './core/exportDefaults';
+import { useInspectorResize } from './hooks/useInspectorResize';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useNotice } from './hooks/useNotice';
+import { usePersistedStudioState } from './hooks/usePersistedStudioState';
+import { useStudioTestHarness } from './hooks/useStudioTestHarness';
+import { parseCharacterJson, parseCharacterPreset } from './core/schema';
+import { PersistedStudioState, SCHEMA_VERSION, loadPersistedState } from './core/storage';
+import { exportCharacterAsset } from './engine/exporters';
+import { StudioViewportEngine } from './engine/viewportEngine';
+import {
+  ArtStyleId,
+  CameraPresetId,
+  CharacterConfig,
+  CharacterPreset,
+  ExportOptions,
+  LockableSection,
+  ModelStats,
+  ShaderId,
+  ShortcutMap,
+  ViewportSettings,
+} from './types/character';
+
+function createPresetId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `custom_${crypto.randomUUID()}`;
+  }
+  return `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export default function App() {  const initialStateRef = useRef<PersistedStudioState | null>(null);
+  if (!initialStateRef.current) {
+    initialStateRef.current = loadPersistedState();
+  }
+  const initial = initialStateRef.current;
+
+  const [history, setHistory] = useState(() => createHistory<CharacterConfig>(initial.character));
+  const [theme, setTheme] = useState<'light' | 'dark'>(initial.theme);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(initial.inspectorOpen);
+  const [uiHidden, setUiHidden] = useState<boolean>(false);
+  const [openAccordions, setOpenAccordions] = useState<string[]>(initial.openAccordions);
+  const [viewport, setViewport] = useState<ViewportSettings>(initial.viewport);
+  const [locks, setLocks] = useState(initial.locks);
+  const [customPresets, setCustomPresets] = useState<CharacterPreset[]>(initial.customPresets);
+  const [shortcuts, setShortcuts] = useState<ShortcutMap>(initial.shortcuts);
+  const [stats, setStats] = useState<ModelStats>({
+    triangles: 0,
+    vertices: 0,
+    materials: 0,
+    meshes: 0,
+    drawCalls: 0,
+  });
+
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const { notice, showNotice } = useNotice();
+  const {
+    width: inspectorWidth,
+    separatorProps,
+  } = useInspectorResize(initial.inspectorWidth);
+
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const viewportAreaRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<StudioViewportEngine | null>(null);
+  const randomizeRevisionRef = useRef(0);
+
+  const config = history.present;
+  const configRef = useRef(config);
+  const viewportRef = useRef(viewport);
+  configRef.current = config;
+  viewportRef.current = viewport;
+
+  // Sync Tailwind dark class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  // Mount Three.js StudioViewportEngine ONCE inside the isolated ref container.
+  useEffect(() => {
+    const mount = canvasMountRef.current;
+    if (!mount) return;
+    const engine = new StudioViewportEngine(
+      mount,
+      initial.character,
+      initial.viewport,
+      (nextStats) => setStats(nextStats)
+    );
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+    // The engine owns the initial config; later changes flow through updateCharacter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Push character and viewport changes into the engine incrementally.
+  useEffect(() => {
+    engineRef.current?.updateCharacter(config);
+  }, [config]);
+
+  useEffect(() => {
+    engineRef.current?.applyViewportSettings(viewport);
+  }, [viewport]);
+
+  useStudioTestHarness({
+    getEngine: () => engineRef.current,
+    getConfig: () => configRef.current,
+    getViewport: () => viewportRef.current,
+    commitConfig: (next) => setHistory((prev) => pushHistory(prev, next)),
+  });
+
+  usePersistedStudioState({
+    version: SCHEMA_VERSION,
+    theme,
+    inspectorWidth,
+    inspectorOpen,
+    openAccordions,
+    character: config,
+    viewport,
+    locks,
+    customPresets,
+    shortcuts,
+  });
+
+  const updateConfig = useCallback((updater: (prev: CharacterConfig) => CharacterConfig) => {
+    setHistory((prev) => {
+      const next = enforceCompatibility(updater(prev.present));
+      return pushHistory(prev, next);
+    });
+  }, []);
+
+  const handleSelectArtStyle = useCallback((style: ArtStyleId) => {
+    setHistory((prev) => pushHistory(prev, applyArtStyleIdentity(prev.present, style)));
+  }, []);
+
+  const handleRandomizeAll = useCallback(() => {
+    const newSeed = generateSeedCode();
+    setHistory((prev) => pushHistory(prev, randomizeCharacter(prev.present, newSeed, locks)));
+    showNotice(`Personagem gerado (${newSeed})`);
+  }, [locks, showNotice]);
+
+  const handleRandomizeSection = useCallback(
+    (section: LockableSection) => {
+      // Each click advances a session counter, so the result is deterministic
+      // for a given seed/edit sequence instead of depending on wall-clock time.
+      const revision = randomizeRevisionRef.current++;
+      const salt = `${config.seed}:section:${section}:${revision}`;
+      setHistory((prev) =>
+        pushHistory(prev, randomizeCharacter(prev.present, salt, locks, section))
+      );
+    },
+    [config.seed, locks]
+  );
+
+  const handleApplySeed = useCallback(
+    (seedStr: string) => {
+      setHistory((prev) => pushHistory(prev, randomizeCharacter(prev.present, seedStr, locks)));
+      showNotice(`Seed aplicada: ${seedStr}`);
+    },
+    [locks, showNotice]
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: CharacterPreset) => {
+      const validated = parseCharacterPreset(preset);
+      if (!validated) {
+        showNotice('Preset inválido: configuração ausente ou incompatível.');
+        return;
+      }
+      setHistory((prev) => pushHistory(prev, validated.config));
+      showNotice(`Preset carregado: ${validated.name}`);
+    },
+    [showNotice]
+  );
+
+  const handleSaveCustomPreset = useCallback(
+    (name: string) => {
+      const item: CharacterPreset = {
+        id: createPresetId(),
+        name,
+        description: `Seed ${config.seed}`,
+        artStyle: config.artStyle,
+        isCustom: true,
+        createdAt: Date.now(),
+        config: structuredClone(config),
+      };
+      setCustomPresets((prev) => [item, ...prev]);
+      showNotice(`Preset "${name}" salvo localmente.`);
+    },
+    [config, showNotice]
+  );
+
+  const handleDeleteCustomPreset = useCallback((id: string) => {
+    setCustomPresets((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const handleImportJson = useCallback(
+    (jsonText: string) => {
+      const loaded = parseCharacterJson(jsonText);
+      if (!loaded) {
+        showNotice('Arquivo JSON inválido para personagem PolyForge.');
+        return;
+      }
+      setHistory((prev) => pushHistory(prev, loaded));
+      showNotice(`Personagem importado (${loaded.seed}).`);
+    },
+    [showNotice]
+  );
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = theme === 'light' ? 'dark' : 'light';
+    setTheme(nextTheme);
+    // Gently align the neutral studio backdrop unless the user picked a custom color.
+    setViewport((vp) => {
+      if (vp.backgroundColor === '#EAECEF' && nextTheme === 'dark') {
+        return { ...vp, backgroundColor: '#191D24' };
+      }
+      if (vp.backgroundColor === '#191D24' && nextTheme === 'light') {
+        return { ...vp, backgroundColor: '#EAECEF' };
+      }
+      return vp;
+    });
+  }, [theme]);
+
+  const handleToggleAccordion = useCallback((id: AccordionId) => {
+    setOpenAccordions((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }, []);
+
+  const handleExpandCollapseAll = useCallback((expand: boolean) => {
+    setOpenAccordions(expand ? [...ACCORDION_IDS] : []);
+  }, []);
+
+  const handleToggleLock = useCallback((key: string) => {
+    setLocks((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const handleUpdateViewport = useCallback((patch: Partial<ViewportSettings>) => {
+    setViewport((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleChangeShader = useCallback(
+    (shader: ShaderId) => {
+      updateConfig((prev) => ({ ...prev, ...resolveShaderSelection(prev, shader) }));
+    },
+    [updateConfig]
+  );
+
+  const handleApplyPalette = useCallback(
+    (palette: ColorPalette) => {
+      updateConfig((prev) => applyColorPalette(prev, palette));
+    },
+    [updateConfig]
+  );
+
+  const handleCameraPreset = useCallback((preset: CameraPresetId) => {
+    engineRef.current?.setCameraPreset(preset);
+  }, []);
+
+  const handleFrame = useCallback(() => {
+    engineRef.current?.frameCharacter(true);
+  }, []);
+
+  const handleExport = useCallback(
+    async (options: ExportOptions) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const result = await exportCharacterAsset({
+        rig: engine.character.rig,
+        metrics: engine.character.metrics,
+        config,
+        options,
+        capturePng: (transparent, res) => engine.captureScreenshotPng(transparent, res),
+      });
+      showNotice(result.message);
+    },
+    [config, showNotice]
+  );
+
+  const handleQuickExport = useCallback(
+    (format: QuickExportFormat) => {
+      void handleExport(
+        createQuickExportOptions(format, resolveExportFileName(undefined, config.seed))
+      ).catch((error: unknown) => {
+        showNotice(error instanceof Error ? error.message : 'Falha inesperada na exportação.');
+      });
+    },
+    [config.seed, handleExport, showNotice]
+  );
+
+  const handleToggleFullscreen = useCallback(() => {
+    const el = viewportAreaRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  useKeyboardShortcuts(shortcuts, {
+    closeOverlays: () => {
+      setExportModalOpen(false);
+      setShortcutsModalOpen(false);
+    },
+    undo: () => setHistory((prev) => undoHistory(prev)),
+    redo: () => setHistory((prev) => redoHistory(prev)),
+    savePreset: () => handleSaveCustomPreset(`Preset ${config.seed}`),
+    openExport: () => setExportModalOpen(true),
+    frame: handleFrame,
+    randomize: handleRandomizeAll,
+    toggleWireframe: () => setViewport((vp) => ({ ...vp, wireframe: !vp.wireframe })),
+    toggleGrid: () => setViewport((vp) => ({ ...vp, showGrid: !vp.showGrid })),
+    toggleUi: () => setUiHidden((prev) => !prev),
+  });
+
+  return (
+    <div
+      data-art-style={config.artStyle}
+      data-seed={config.seed}
+      className="h-screen w-screen flex flex-col overflow-hidden bg-[#F4F5F7] dark:bg-[#111317] text-[#181A1F] dark:text-[#F1F3F5]"
+    >
+      {!uiHidden && (
+        <TopToolbar
+          seed={config.seed}
+          onApplySeed={handleApplySeed}
+          onRandomizeAll={handleRandomizeAll}
+          canUndo={canUndo(history)}
+          canRedo={canRedo(history)}
+          onUndo={() => setHistory((prev) => undoHistory(prev))}
+          onRedo={() => setHistory((prev) => redoHistory(prev))}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          inspectorOpen={inspectorOpen}
+          onToggleInspector={() => setInspectorOpen((v) => !v)}
+          onOpenShortcuts={() => setShortcutsModalOpen(true)}
+          onOpenExport={() => setExportModalOpen(true)}
+        />
+      )}
+
+      <main className="flex-1 min-h-0 flex relative overflow-hidden">
+        {/* Left: Dominant 3D Viewport Area */}
+        <div
+          ref={viewportAreaRef}
+          className={`relative flex-1 min-w-0 h-full overflow-hidden ${
+            viewport.transparentBg ? 'bg-checker-light' : ''
+          }`}
+        >
+          {/* Isolated empty ref container strictly for the Three.js WebGL canvas */}
+          <div
+            ref={canvasMountRef}
+            data-testid="three-viewport"
+            className="w-full h-full"
+          />
+
+          <ViewportOverlay
+            viewport={viewport}
+            onUpdateViewport={handleUpdateViewport}
+            activeShader={config.shader.activeShader}
+            onChangeShader={handleChangeShader}
+            onCameraPreset={handleCameraPreset}
+            onFrame={handleFrame}
+            onScreenshot={() => handleQuickExport('png')}
+            onToggleFullscreen={handleToggleFullscreen}
+            stats={stats}
+            isPlaying={config.rig.isPlaying}
+            animation={config.rig.animation}
+            onTogglePlay={() =>
+              updateConfig((prev) => ({
+                ...prev,
+                rig: {
+                  ...prev.rig,
+                  isPlaying: !prev.rig.isPlaying,
+                  animation: prev.rig.animation === 'none' ? 'idle' : prev.rig.animation,
+                },
+              }))
+            }
+            uiHidden={uiHidden}
+          />
+
+          {/* Discrete restore UI button in Zen mode */}
+          {uiHidden && (
+            <button
+              type="button"
+              onClick={() => setUiHidden(false)}
+              className="absolute top-3 right-3 z-20 px-3 py-1.5 text-[11.5px] font-medium rounded border border-[#DCE0E6] dark:border-[#2C323F] bg-white/95 dark:bg-[#171A21]/95 text-[#181A1F] dark:text-[#F1F3F5] shadow-xs"
+            >
+              Exibir interface (H)
+            </button>
+          )}
+
+          {/* Discreet transient feedback toast */}
+          {notice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded border border-[#DCE0E6] dark:border-[#2C323F] bg-white dark:bg-[#1A1E26] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] shadow-md whitespace-nowrap"
+            >
+              {notice}
+            </div>
+          )}
+        </div>
+
+        {/* Resizable Split Handle + Right Inspector Panel */}
+        {!uiHidden && inspectorOpen && (
+          <>
+            <div
+              {...separatorProps}
+              className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-[#2563EB]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] transition-colors z-10"
+            />
+            <div
+              style={{ width: `${inspectorWidth}px` }}
+              className="shrink-0 h-full max-w-[85vw]"
+            >
+              <InspectorPanel
+                config={config}
+                viewport={viewport}
+                locks={locks}
+                openAccordions={openAccordions}
+                customPresets={customPresets}
+                onToggleAccordion={handleToggleAccordion}
+                onExpandCollapseAll={handleExpandCollapseAll}
+                onToggleLock={handleToggleLock}
+                onUpdateConfig={updateConfig}
+                onSelectArtStyle={handleSelectArtStyle}
+                onRandomizeSection={handleRandomizeSection}
+                onApplySeed={handleApplySeed}
+                onApplyPreset={handleApplyPreset}
+                onSaveCustomPreset={handleSaveCustomPreset}
+                onDeleteCustomPreset={handleDeleteCustomPreset}
+                onImportJson={handleImportJson}
+                onApplyPalette={handleApplyPalette}
+                onUpdateViewport={handleUpdateViewport}
+                onChangeShader={handleChangeShader}
+                onOpenExportModal={() => setExportModalOpen(true)}
+                onQuickExportFormat={handleQuickExport}
+              />
+            </div>
+          </>
+        )}
+      </main>
+
+      <ExportModal
+        isOpen={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        defaultFileName={config.seed || 'polyforge-character'}
+        activeShader={config.shader.activeShader}
+        onConfirmExport={handleExport}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+        shortcuts={shortcuts}
+        onUpdateShortcuts={setShortcuts}
+      />
+    </div>
+  );
+}

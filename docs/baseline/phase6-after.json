@@ -1,0 +1,274 @@
+{
+  "phase": "phase6-after",
+  "capturedAt": "2026-11-28",
+  "generatorVersion": 3,
+  "unitTests": {
+    "passed": 72,
+    "failed": 0
+  },
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "renderer": {
+    "isSoftwareGl": false,
+    "unmaskedRenderer": "ANGLE (Intel, Mesa Intel(R) HD Graphics 4000 (IVB GT2), OpenGL ES 3.0)",
+    "pixelRatio": 0.85,
+    "width": 527,
+    "height": 724
+  },
+  "viewport": {
+    "projection": "perspective",
+    "showGrid": true,
+    "gridSize": 6,
+    "showAxes": false,
+    "backgroundColor": "#EAECEF",
+    "transparentBg": false,
+    "autoRotate": false,
+    "wireframe": false,
+    "lightingPreset": "studio",
+    "keyLightIntensity": 1.55,
+    "ambientIntensity": 0.72,
+    "environmentIntensity": 0.65,
+    "shadowsEnabled": true
+  },
+  "seeds": {
+    "PF-YNTR-2AAM": {
+      "triangles": 25728,
+      "vertices": 29268,
+      "materials": 21,
+      "meshes": 74,
+      "drawCalls": 74,
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "hair": "side_part",
+      "headwear": "fedora",
+      "facewear": "none",
+      "top": "tshirt",
+      "bottom": "overalls",
+      "footwear": "boots",
+      "body": {
+        "gender": "neutral",
+        "age": "adult",
+        "height": 1.02,
+        "weight": 0.97,
+        "build": 0.38,
+        "shoulder": 0.9,
+        "hip": 0.94,
+        "torso": "compact",
+        "posture": "relaxed"
+      },
+      "screenshot": "docs/baseline/phase6/PF-YNTR-2AAM.jpeg",
+      "hands": "none"
+    },
+    "PF-7NF3-TPYH": {
+      "triangles": 33734,
+      "vertices": 38153,
+      "materials": 27,
+      "meshes": 96,
+      "drawCalls": 96,
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "hair": "mohawk",
+      "headwear": "none",
+      "facewear": "none",
+      "top": "vest",
+      "bottom": "pants",
+      "footwear": "boots",
+      "body": {
+        "gender": "masculine",
+        "age": "elder",
+        "height": 1.01,
+        "weight": 1.05,
+        "build": 0.39,
+        "shoulder": 1.1,
+        "hip": 0.86,
+        "torso": "pear",
+        "posture": "relaxed"
+      },
+      "screenshot": "docs/baseline/phase6/PF-7NF3-TPYH.jpeg",
+      "hands": "watch"
+    },
+    "PF-NMGB-WJ3E": {
+      "triangles": 37434,
+      "vertices": 49478,
+      "materials": 30,
+      "meshes": 111,
+      "drawCalls": 111,
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "hair": "ponytail",
+      "headwear": "cap",
+      "facewear": "bandana_mask",
+      "top": "hoodie",
+      "bottom": "jeans",
+      "footwear": "combat_boots",
+      "body": {
+        "gender": "neutral",
+        "age": "adult",
+        "height": 0.94,
+        "weight": 1.22,
+        "build": 0.66,
+        "shoulder": 1.05,
+        "hip": 1.03,
+        "torso": "balanced",
+        "posture": "relaxed"
+      },
+      "screenshot": "docs/baseline/phase6/PF-NMGB-WJ3E.jpeg",
+      "hands": "none"
+    },
+    "PF-274H-U3BE": {
+      "triangles": 31670,
+      "vertices": 34421,
+      "materials": 31,
+      "meshes": 108,
+      "drawCalls": 108,
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "hair": "ponytail",
+      "headwear": "wizard_hat",
+      "facewear": "bandana_mask",
+      "top": "tunic",
+      "bottom": "dress_skirt",
+      "footwear": "sneakers",
+      "body": {
+        "gender": "feminine",
+        "age": "adult",
+        "height": 1.03,
+        "weight": 0.95,
+        "build": 0.4,
+        "shoulder": 1.03,
+        "hip": 1.13,
+        "torso": "broad",
+        "posture": "heroic"
+      },
+      "screenshot": "docs/baseline/phase6/PF-274H-U3BE.jpeg",
+      "hands": "gloves"
+    },
+    "PF-FUE6-5JYZ": {
+      "triangles": 34530,
+      "vertices": 42524,
+      "materials": 35,
+      "meshes": 113,
+      "drawCalls": 113,
+      "artStyle": "highpoly",
+      "shader": "hand_painted",
+      "hair": "wavy_shoulder",
+      "headwear": "beanie",
+      "facewear": "bandana_mask",
+      "top": "sweater",
+      "bottom": "jeans",
+      "footwear": "sneakers",
+      "body": {
+        "gender": "feminine",
+        "age": "teen",
+        "height": 0.91,
+        "weight": 0.99,
+        "build": 0.64,
+        "shoulder": 0.97,
+        "hip": 1.21,
+        "torso": "compact",
+        "posture": "relaxed"
+      },
+      "screenshot": "docs/baseline/phase6/PF-FUE6-5JYZ.jpeg",
+      "hands": "gloves"
+    }
+  },
+  "presets": {
+    "preset_explorer_hq": {
+      "triangles": 37078,
+      "vertices": 49826,
+      "materials": 28,
+      "meshes": 114,
+      "drawCalls": 114,
+      "top": "jacket",
+      "bottom": "cargo_pants",
+      "footwear": "boots",
+      "hands": "watch"
+    },
+    "preset_hq_alchemist": {
+      "triangles": 32787,
+      "vertices": 33238,
+      "materials": 33,
+      "meshes": 110,
+      "drawCalls": 110,
+      "top": "tunic",
+      "bottom": "skirt_long",
+      "footwear": "boots",
+      "hands": "bracelets"
+    },
+    "preset_hq_knight": {
+      "triangles": 30393,
+      "vertices": 41864,
+      "materials": 28,
+      "meshes": 96,
+      "drawCalls": 96,
+      "top": "armor_chest",
+      "bottom": "pants",
+      "footwear": "combat_boots",
+      "hands": "gloves"
+    },
+    "preset_retro_ps1_shader": {
+      "triangles": 30361,
+      "vertices": 46512,
+      "materials": 29,
+      "meshes": 115,
+      "drawCalls": 115,
+      "top": "vest",
+      "bottom": "cargo_pants",
+      "footwear": "combat_boots",
+      "hands": "fingerless"
+    },
+    "preset_urban_fem": {
+      "triangles": 32024,
+      "vertices": 36485,
+      "materials": 31,
+      "meshes": 94,
+      "drawCalls": 188,
+      "top": "sweater",
+      "bottom": "skirt_short",
+      "footwear": "loafers",
+      "hands": "bracelets"
+    },
+    "preset_voxel_builder": {
+      "triangles": 1270,
+      "vertices": 1931,
+      "materials": 19,
+      "meshes": 70,
+      "drawCalls": 70,
+      "top": "overall_top",
+      "bottom": "overalls",
+      "footwear": "boots",
+      "hands": "watch"
+    }
+  },
+  "shaderComparison": {
+    "preset": "preset_hq_knight",
+    "standard": {
+      "buildTimeMs": 42.6,
+      "renderTimeMs": 167.8,
+      "triangles": 30393,
+      "meshes": 96
+    },
+    "hand_painted": {
+      "buildTimeMs": 45.4,
+      "renderTimeMs": 120.4,
+      "triangles": 30393,
+      "meshes": 96
+    },
+    "clay": {
+      "buildTimeMs": 43.0,
+      "renderTimeMs": 143.6,
+      "triangles": 30393,
+      "meshes": 96
+    }
+  },
+  "notes": [
+    "Generator v3 adds independent PRNG streams per module plus silhouette archetypes and coordinated outfit themes.",
+    "Body legs are hidden when full-length trousers are combined with enclosed footwear; skirts, shorts, sandals and bare feet keep the body legs visible.",
+    "Closed tops filter hidden abdomen/pelvis torso triangles while retaining the chest/neckline area; open-front jackets keep the full torso.",
+    "Trousers received a waistband, fly placket and belt loops; skirts keep the waistband only.",
+    "Facewear uses the procedural fabric texture with stitched hems instead of a flat dark cylinder.",
+    "Render times are single samples on an Intel HD Graphics 4000; use them for relative comparison only.",
+    "Per-style torso profiles and sleeve coverage filtering were added; the DNA line under the seed shows the derived archetype and theme.",
+    "Open-front jackets/coats/vests now have a real cut through the torso shell; full gloves hide the body hand mesh."
+  ]
+}

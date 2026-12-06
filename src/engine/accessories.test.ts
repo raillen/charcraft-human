@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {
+  BACK_ACCESSORY_OPTIONS,
+  BELT_OPTIONS,
+  DEFAULT_CHARACTER_CONFIG,
+  EARRING_OPTIONS,
+  EYEWEAR_OPTIONS,
+  FACEWEAR_OPTIONS,
+  HAND_ACCESSORY_OPTIONS,
+  HEADWEAR_OPTIONS,
+  NECKWEAR_OPTIONS,
+} from '../core/catalog';
+import { AccessoriesParams, CharacterConfig } from '../types/character';
+import { computeBodyMetrics } from './anatomy/bodyMetrics';
+import { computeFaceLandmarks } from './anatomy/landmarks';
+import { ModularCharacterAssembly } from './characterBuilder';
+import { computeMeshStats } from './sceneStats';
+
+type AccessoryKey = keyof Pick<
+  AccessoriesParams,
+  'headwear' | 'eyewear' | 'neckwear' | 'back' | 'hands' | 'facewear' | 'earrings' | 'belt'
+>;
+
+const ACCESSORY_CASES: Array<{ key: AccessoryKey; options: Array<{ id: string }> }> = [
+  { key: 'headwear', options: HEADWEAR_OPTIONS },
+  { key: 'eyewear', options: EYEWEAR_OPTIONS },
+  { key: 'neckwear', options: NECKWEAR_OPTIONS },
+  { key: 'back', options: BACK_ACCESSORY_OPTIONS },
+  { key: 'hands', options: HAND_ACCESSORY_OPTIONS },
+  { key: 'facewear', options: FACEWEAR_OPTIONS },
+  { key: 'earrings', options: EARRING_OPTIONS },
+  { key: 'belt', options: BELT_OPTIONS },
+];
+
+function assertFiniteMeshes(root: THREE.Object3D, label: string): void {
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const position = object.geometry.attributes.position;
+    if (!position) return;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      const y = position.getY(i);
+      const z = position.getZ(i);
+      assert.ok(
+        Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z),
+        `${label}: non-finite vertex at ${i}`
+      );
+    }
+  });
+}
+
+test('every accessory option assembles finite geometry without throwing', () => {
+  for (const { key, options } of ACCESSORY_CASES) {
+    for (const option of options) {
+      const config: CharacterConfig = structuredClone(DEFAULT_CHARACTER_CONFIG);
+      // Assign through a typed record so the union key stays safe.
+      (config.accessories as AccessoriesParams)[key] = option.id as never;
+
+      const label = `${key}:${option.id}`;
+      const assembly = new ModularCharacterAssembly(config, false);
+      try {
+        assertFiniteMeshes(assembly.rig.root, label);
+        const stats = computeMeshStats(assembly.rig.root, config.shader.outlineEnabled);
+        assert.ok(stats.meshes > 0, `${label}: expected at least one mesh`);
+        assert.ok(stats.vertices > 0, `${label}: expected vertices`);
+      } finally {
+        assembly.dispose();
+      }
+    }
+  }
+});
+
+test('voxel headwear variants assemble finite geometry', () => {
+  for (const option of HEADWEAR_OPTIONS) {
+    const config: CharacterConfig = structuredClone(DEFAULT_CHARACTER_CONFIG);
+    config.artStyle = 'voxel';
+    (config.accessories as AccessoriesParams).headwear = option.id as never;
+
+    const assembly = new ModularCharacterAssembly(config, false);
+    try {
+      assertFiniteMeshes(assembly.rig.root, `voxel-headwear:${option.id}`);
+      const stats = computeMeshStats(assembly.rig.root, false);
+      assert.ok(stats.meshes > 0, `voxel-headwear:${option.id}: expected meshes`);
+    } finally {
+      assembly.dispose();
+    }
+  }
+});
+
+
+test('mask surface stays in front of the sculpted nose and lips', () => {
+  for (const [facewear, eyewear, landmark] of [
+    ['bandana_mask', 'none', 'noseTip'],
+    ['mask_surgical', 'round_glasses', 'mouthCenter'],
+  ] as const) {
+    const config: CharacterConfig = structuredClone(DEFAULT_CHARACTER_CONFIG);
+    config.accessories.facewear = facewear;
+    config.accessories.eyewear = eyewear;
+
+    const metrics = computeBodyMetrics(config);
+    const landmarks = computeFaceLandmarks(config, metrics.headRadius);
+    const assembly = new ModularCharacterAssembly(config, false);
+    try {
+      assembly.rig.root.updateMatrixWorld(true);
+      const anchor = assembly.rig.head.localToWorld(
+        landmarks[landmark].position.clone()
+      );
+      const raycaster = new THREE.Raycaster(
+        new THREE.Vector3(anchor.x, anchor.y, anchor.z + 1),
+        new THREE.Vector3(0, 0, -1)
+      );
+      const hits = raycaster
+        .intersectObject(assembly.rig.root, true)
+        .filter((hit) => !hit.object.userData.isOutline && hit.object.visible);
+
+      assert.ok(hits.length > 0, `${facewear}: expected geometry in front of the face`);
+      assert.equal(
+        hits[0].object.userData.accessoryPart,
+        'face-mask',
+        `${facewear}: the mask must be the first surface in front of ${landmark}`
+      );
+    } finally {
+      assembly.dispose();
+    }
+  }
+});
+
+test('a helmet suppresses eyewear and earrings', () => {
+  const config: CharacterConfig = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  config.accessories.headwear = 'helmet';
+  config.accessories.eyewear = 'goggles';
+  config.accessories.earrings = 'drops';
+
+  const assembly = new ModularCharacterAssembly(config, false);
+  const parts = new Set<string>();
+  try {
+    assembly.rig.root.traverse((object) => {
+      const part = object.userData.accessoryPart;
+      if (typeof part === 'string') parts.add(part);
+    });
+  } finally {
+    assembly.dispose();
+  }
+
+  assert.equal(parts.has('headwear'), true);
+  assert.equal(parts.has('eyewear'), false);
+  assert.equal(parts.has('earrings'), false);
+});
