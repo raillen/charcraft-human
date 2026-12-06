@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_CONFIG } from '../../core/catalog';
 import { CharacterConfig } from '../../types/character';
-import { ModularCharacterAssembly } from '../characterBuilder';
 import { computeBodyMetrics } from '../anatomy/bodyMetrics';
+import { createBodySurface } from '../geometry/bodySurface';
 import { createTorsoGeometry } from '../geometryHelpers';
 import { resolveBottomLegCutoff } from './fitting';
 import {
@@ -128,7 +128,7 @@ test('coverage entries use valid normalized ranges', () => {
   }
 });
 
-test('the assembly clips covered legs from the continuous skin', () => {
+test('the continuous skin generator clips covered legs', () => {
   const fullLength = makeConfig((next) => {
     next.bottom.style = 'pants';
     next.bottom.length = 1;
@@ -140,18 +140,15 @@ test('the assembly clips covered legs from the continuous skin', () => {
     next.footwear.style = 'sneakers';
   });
 
-  const coveredAssembly = new ModularCharacterAssembly(fullLength, false);
-  const visibleAssembly = new ModularCharacterAssembly(shortLength, false);
+  const covered = createBodySurface(fullLength, computeBodyMetrics(fullLength), false);
+  const visible = createBodySurface(shortLength, computeBodyMetrics(shortLength), false);
   try {
-    const covered = coveredAssembly.rig.root.getObjectByName('Body_Skinned');
-    const visible = visibleAssembly.rig.root.getObjectByName('Body_Skinned');
-    assert.ok(covered instanceof THREE.SkinnedMesh);
-    assert.ok(visible instanceof THREE.SkinnedMesh);
-    assert.ok(covered.geometry.index!.count < visible.geometry.index!.count);
-    assert.ok(covered.geometry.attributes.position.count < visible.geometry.attributes.position.count);
+    assert.ok(covered.index && visible.index);
+    assert.ok(covered.index.count < visible.index.count);
+    assert.ok(covered.attributes.position.count < visible.attributes.position.count);
   } finally {
-    coveredAssembly.dispose();
-    visibleAssembly.dispose();
+    covered.dispose();
+    visible.dispose();
   }
 });
 
@@ -165,7 +162,7 @@ test('filterTorsoForGarment removes hidden abdomen/pelvis triangles for closed t
 
   const makeTorso = () =>
     createTorsoGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1,
       height: 0.5,
       chestW: 0.2,

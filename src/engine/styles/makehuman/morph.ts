@@ -3,17 +3,50 @@ import { CharacterConfig } from '../../../types/character';
 import { clamp } from '../../../core/math';
 import { AgeKey, GenderKey, getBaseMesh, getFullPositions, getSkeletonJoints, getTarget, getWeights, MuscleKey, WeightKey } from './data';
 import { mhNamesFor } from './skinWeights';
-import { resolveHeadCenterY } from '../../../core/headProfiles';
+import { applyAnatomicalSculpting, BoneWeightMaps, buildBoneWeightMaps } from './sculpt';
+
+export interface EyeHelperFit {
+  center: [number, number, number];
+  radius: number;
+}
+
+export interface BakedFacePoints {
+  noseBridge: [number, number, number];
+  noseTip: [number, number, number];
+  mouthCenter: [number, number, number];
+  mouthCornerL: [number, number, number];
+  mouthCornerR: [number, number, number];
+  browL: [number, number, number];
+  browR: [number, number, number];
+  earL: [number, number, number];
+  earR: [number, number, number];
+  earLobeL: [number, number, number];
+  earLobeR: [number, number, number];
+  chinTip: [number, number, number];
+  forehead: [number, number, number];
+  crown: [number, number, number];
+  nape: [number, number, number];
+  templeL: [number, number, number];
+  templeR: [number, number, number];
+  jawL: [number, number, number];
+  jawR: [number, number, number];
+}
 
 /**
- * Baked MakeHuman body in character world space (feet at y=0, height =
- * metrics.totalHeight), plus anatomical bands measured from the morphed mesh.
- * These bands feed metrics/rig/colliders so shared wardrobe & hair follow the
- * real mesh instead of the procedural silhouette.
+ * Baked MakeHuman body in character world space (feet at y=0, centered over pelvis/ankles),
+ * plus seamless normals, UVs, eye socket globes, real facial points, and anatomical bands.
  */
 export interface BakedBody {
+  /** UV-split render vertex positions (matching `normals`, `uvs`, `indices`). */
   positions: Float32Array;
+  /** Seamless welded vertex normals expanded to match `positions`. */
+  normals: Float32Array;
+  /** Official MakeHuman UV coordinates matching `positions`. */
+  uvs: Float32Array;
+  /** Render triangle indices referencing `positions`/`normals`/`uvs`. */
   indices: Uint32Array;
+  /** Welded compact vertex positions (13,380 verts), useful for spatial queries/rasterization. */
+  compactPositions: Float32Array;
   height: number;
   hipY: number;
   kneeY: number;
@@ -43,6 +76,57 @@ export interface BakedBody {
   shinLen: number;
   /** Official joint cube centroids, in baked world space (mhskel joint names). */
   joints: Record<string, [number, number, number]>;
+  /** Exact MakeHuman eyeball socket spheres in baked world space. */
+  eyeHelpers: {
+    L: EyeHelperFit;
+    R: EyeHelperFit;
+  };
+  /** Exact morphed MakeHuman facial surface points in baked world space. */
+  facePoints: BakedFacePoints;
+  /** Neurocranium ellipsoid fit in rig.head local space (relative to head____head) for hair fitting. */
+  cranium: {
+    center: [number, number, number];
+    radii: [number, number, number];
+  };
+}
+
+const MH_FACE_OBJ_INDICES = {
+  noseBridge: 136,
+  noseTip: 5054,
+  mouthCenter: 468,
+  mouthCornerL: 10406,
+  mouthCornerR: 3738,
+  browL: 6996,
+  browR: 222,
+  earL: 12018,
+  earR: 5419,
+  earLobeL: 12030,
+  earLobeR: 5431,
+  chinTip: 5225,
+  forehead: 251,
+  crown: 879,
+  nape: 941,
+  templeL: 7040,
+  templeR: 271,
+  jawL: 7459,
+  jawR: 739,
+} as const;
+
+let cachedWeightMaps: BoneWeightMaps | null = null;
+let cachedWeightsRef: Record<string, Array<[number, number]>> | null = null;
+let cachedCompactLen = 0;
+
+function getBoneWeightMaps(): BoneWeightMaps {
+  const base = getBaseMesh();
+  const weights = getWeights();
+  const count = base.positions.length / 3;
+  if (cachedWeightMaps && cachedWeightsRef === weights && cachedCompactLen === count) {
+    return cachedWeightMaps;
+  }
+  cachedWeightMaps = buildBoneWeightMaps(count, base.map, weights);
+  cachedWeightsRef = weights;
+  cachedCompactLen = count;
+  return cachedWeightMaps;
 }
 
 function ageBlend(age: CharacterConfig['body']['age']): Array<[AgeKey, AgeKey, number]> {
@@ -56,8 +140,45 @@ function cornerWeight(t: number, key: 'min' | 'max'): number {
   return key === 'min' ? 1 - t : t;
 }
 
-/** Bilinear macro phenotype blend: gender x age x muscle x weight grid. */
-export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBody {
+/** Realistic MakeHuman target stature (before independent regional length/head sculpting). */
+export function computeMakeHumanBaseStature(config: CharacterConfig): number {
+  const { age, height } = config.body;
+  const ageScale =
+    age === 'child' ? 0.74 : age === 'teen' ? 0.91 : age === 'elder' ? 0.97 : 1.0;
+  return 1.72 * clamp(height, 0.72, 1.25) * ageScale;
+}
+
+function computeSeamlessNormals(compactPositions: Float32Array, compactIndices: Uint32Array): Float32Array {
+  const normals = new Float32Array(compactPositions.length);
+  for (let i = 0; i < compactIndices.length; i += 3) {
+    const ia = compactIndices[i] * 3;
+    const ib = compactIndices[i + 1] * 3;
+    const ic = compactIndices[i + 2] * 3;
+    const ax = compactPositions[ia], ay = compactPositions[ia + 1], az = compactPositions[ia + 2];
+    const ux = compactPositions[ib] - ax, uy = compactPositions[ib + 1] - ay, uz = compactPositions[ib + 2] - az;
+    const vx = compactPositions[ic] - ax, vy = compactPositions[ic + 1] - ay, vz = compactPositions[ic + 2] - az;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    normals[ia] += nx; normals[ia + 1] += ny; normals[ia + 2] += nz;
+    normals[ib] += nx; normals[ib + 1] += ny; normals[ib + 2] += nz;
+    normals[ic] += nx; normals[ic + 1] += ny; normals[ic + 2] += nz;
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const len = Math.hypot(normals[i], normals[i + 1], normals[i + 2]);
+    if (len > 1e-8) {
+      normals[i] /= len;
+      normals[i + 1] /= len;
+      normals[i + 2] /= len;
+    } else {
+      normals[i + 1] = 1;
+    }
+  }
+  return normals;
+}
+
+/** Bilinear macro phenotype blend + anatomical regional sculpting + seamless UV/normal baking. */
+export function bakeBody(config: CharacterConfig, statureOverride?: number): BakedBody {
   const base = getBaseMesh();
   const body = config.body;
   const g = body.gender === 'feminine' ? 0 : body.gender === 'masculine' ? 1 : 0.5;
@@ -65,8 +186,6 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
   const weight = clamp(((body.weight - 0.7) / 0.65) * 0.45 + clamp(body.bodyFat, 0, 1) * 0.55, 0, 1);
   const ages = ageBlend(body.age);
 
-  // Morph the full MakeHuman mesh, helpers included, so joint cubes and body
-  // pixels share one deformation. Targets index the full base.obj order.
   const full = new Float32Array(getFullPositions());
   const genders: Array<[GenderKey, number]> = [
     ['female', 1 - g],
@@ -100,52 +219,146 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
     }
   }
 
-  const positions = new Float32Array(base.positions.length);
+  const compactPositions = new Float32Array(base.positions.length);
   for (let gi = 0; gi < base.map.length; gi++) {
     const li = base.map[gi];
     if (li < 0) continue;
-    positions[li * 3] = full[gi * 3];
-    positions[li * 3 + 1] = full[gi * 3 + 1];
-    positions[li * 3 + 2] = full[gi * 3 + 2];
+    compactPositions[li * 3] = full[gi * 3];
+    compactPositions[li * 3 + 1] = full[gi * 3 + 1];
+    compactPositions[li * 3 + 2] = full[gi * 3 + 2];
   }
 
-  // Normalize: feet on ground, centered, scaled to the semantic total height.
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let i = 0; i < positions.length; i += 3) {
-    minX = Math.min(minX, positions[i]); maxX = Math.max(maxX, positions[i]);
-    minY = Math.min(minY, positions[i + 1]); maxY = Math.max(maxY, positions[i + 1]);
-    minZ = Math.min(minZ, positions[i + 2]); maxZ = Math.max(maxZ, positions[i + 2]);
+  // Normalize: feet on ground, X centered at 0, Z centered on standing pelvis/ankle axis
+  // (never skewed backward by extended hands/wrists or toes!).
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < compactPositions.length; i += 3) {
+    minX = Math.min(minX, compactPositions[i]); maxX = Math.max(maxX, compactPositions[i]);
+    minY = Math.min(minY, compactPositions[i + 1]); maxY = Math.max(maxY, compactPositions[i + 1]);
   }
-  const scale = totalHeight / (maxY - minY);
+  const baseStature = statureOverride ?? computeMakeHumanBaseStature(config);
+  const scale = baseStature / Math.max(1e-4, maxY - minY);
   const cx = (minX + maxX) / 2;
-  const cz = (minZ + maxZ) / 2;
+
+  const skelJoints = getSkeletonJoints();
+  const rawCentroidZ = (name: string): number | null => {
+    const idxs = skelJoints?.[name];
+    if (!idxs || !idxs.length) return null;
+    let z = 0;
+    for (const gi of idxs) z += full[gi * 3 + 2];
+    return z / idxs.length;
+  };
+  const pelvZ = rawCentroidZ('spine05____head');
+  const ankLZ = rawCentroidZ('foot.L____head');
+  const ankRZ = rawCentroidZ('foot.R____head');
+  const cz = pelvZ !== null && ankLZ !== null && ankRZ !== null
+    ? pelvZ * 0.65 + ((ankLZ + ankRZ) * 0.5) * 0.35
+    : 0.08;
+
   const normalizePoint = (p: Float32Array, i: number) => {
     p[i] = (p[i] - cx) * scale;
     p[i + 1] = (p[i + 1] - minY) * scale;
     p[i + 2] = (p[i + 2] - cz) * scale;
   };
-  for (let i = 0; i < positions.length; i += 3) normalizePoint(positions, i);
+  for (let i = 0; i < compactPositions.length; i += 3) normalizePoint(compactPositions, i);
   for (let i = 0; i < full.length; i += 3) normalizePoint(full, i);
-  const H = totalHeight;
 
-  // Official joint centroids in baked world space. The mesh keeps its bind pose;
-  // rest-pose conversion happens on the skeleton, never on the skinned vertices.
-  const skelJoints = getSkeletonJoints();
-  const joints: Record<string, [number, number, number]> = {};
-  if (skelJoints) {
-    for (const [name, idxs] of Object.entries(skelJoints)) {
-      if (!idxs.length) continue;
-      let x = 0, y = 0, z = 0;
-      for (const gi of idxs) { x += full[gi * 3]; y += full[gi * 3 + 1]; z += full[gi * 3 + 2]; }
-      joints[name] = [x / idxs.length, y / idxs.length, z / idxs.length];
+  const computeJoints = (): Record<string, [number, number, number]> => {
+    const out: Record<string, [number, number, number]> = {};
+    if (skelJoints) {
+      for (const [name, idxs] of Object.entries(skelJoints)) {
+        if (!idxs.length) continue;
+        let x = 0, y = 0, z = 0;
+        for (const gi of idxs) { x += full[gi * 3]; y += full[gi * 3 + 1]; z += full[gi * 3 + 2]; }
+        out[name] = [x / idxs.length, y / idxs.length, z / idxs.length];
+      }
     }
+    return out;
+  };
+
+  // Apply Layer 2 & Layer 3 anatomical regional & facial sculpting
+  const preSculptJoints = computeJoints();
+  const weightMaps = getBoneWeightMaps();
+  applyAnatomicalSculpting(
+    compactPositions,
+    full,
+    base.compactToGlobal,
+    preSculptJoints,
+    weightMaps,
+    config
+  );
+
+  // Measure final actual stature after segment/head sculpting
+  let finalMinY = Infinity, finalMaxY = -Infinity;
+  for (let i = 1; i < compactPositions.length; i += 3) {
+    finalMinY = Math.min(finalMinY, compactPositions[i]);
+    finalMaxY = Math.max(finalMaxY, compactPositions[i]);
+  }
+  const H = Math.max(0.4, finalMaxY - finalMinY);
+  const joints = computeJoints();
+
+  // Seamless welded normals -> expanded render positions, normals, uvs
+  const compactNormals = computeSeamlessNormals(compactPositions, base.compactIndices);
+  const renderCount = base.renderToCompact.length;
+  const positions = new Float32Array(renderCount * 3);
+  const normals = new Float32Array(renderCount * 3);
+  for (let ri = 0; ri < renderCount; ri++) {
+    const ci = base.renderToCompact[ri];
+    const ro = ri * 3, co = ci * 3;
+    positions[ro] = compactPositions[co];
+    positions[ro + 1] = compactPositions[co + 1];
+    positions[ro + 2] = compactPositions[co + 2];
+    normals[ro] = compactNormals[co];
+    normals[ro + 1] = compactNormals[co + 1];
+    normals[ro + 2] = compactNormals[co + 2];
   }
 
-  // Classify the morphed vertices with the official weights so torso bands and
-  // limb colliders cannot be inflated by arms, hands, or the opposite body part.
+  // Helper eye sphere centroids & radii
+  const computeEyeHelper = (idxs: number[], fbX: number): EyeHelperFit => {
+    if (!idxs.length) return { center: [fbX, H * 0.9, 0.08], radius: 0.012 };
+    let sx = 0, sy = 0, sz = 0;
+    for (const gi of idxs) {
+      sx += full[gi * 3]; sy += full[gi * 3 + 1]; sz += full[gi * 3 + 2];
+    }
+    const cxE = sx / idxs.length, cyE = sy / idxs.length, czE = sz / idxs.length;
+    let rMax = 0;
+    for (const gi of idxs) {
+      rMax = Math.max(rMax, Math.hypot(full[gi * 3] - cxE, full[gi * 3 + 1] - cyE, full[gi * 3 + 2] - czE));
+    }
+    return { center: [cxE, cyE, czE], radius: Math.max(0.008, rMax) };
+  };
+  const eyeHelpers = {
+    L: computeEyeHelper(base.eyeHelpers.L, 0.032),
+    R: computeEyeHelper(base.eyeHelpers.R, -0.032),
+  };
+
+  // Exact morphed MakeHuman facial points
+  const fp = (gi: number): [number, number, number] => [full[gi * 3], full[gi * 3 + 1], full[gi * 3 + 2]];
+  const facePoints: BakedFacePoints = {
+    noseBridge: fp(MH_FACE_OBJ_INDICES.noseBridge),
+    noseTip: fp(MH_FACE_OBJ_INDICES.noseTip),
+    mouthCenter: fp(MH_FACE_OBJ_INDICES.mouthCenter),
+    mouthCornerL: fp(MH_FACE_OBJ_INDICES.mouthCornerL),
+    mouthCornerR: fp(MH_FACE_OBJ_INDICES.mouthCornerR),
+    browL: fp(MH_FACE_OBJ_INDICES.browL),
+    browR: fp(MH_FACE_OBJ_INDICES.browR),
+    earL: fp(MH_FACE_OBJ_INDICES.earL),
+    earR: fp(MH_FACE_OBJ_INDICES.earR),
+    earLobeL: fp(MH_FACE_OBJ_INDICES.earLobeL),
+    earLobeR: fp(MH_FACE_OBJ_INDICES.earLobeR),
+    chinTip: fp(MH_FACE_OBJ_INDICES.chinTip),
+    forehead: fp(MH_FACE_OBJ_INDICES.forehead),
+    crown: fp(MH_FACE_OBJ_INDICES.crown),
+    nape: fp(MH_FACE_OBJ_INDICES.nape),
+    templeL: fp(MH_FACE_OBJ_INDICES.templeL),
+    templeR: fp(MH_FACE_OBJ_INDICES.templeR),
+    jawL: fp(MH_FACE_OBJ_INDICES.jawL),
+    jawR: fp(MH_FACE_OBJ_INDICES.jawR),
+  };
+
+  // Torso anatomical bands measured cleanly around each slice's own Z-centroid
   const weights = getWeights();
   const influence = (canonicals: string[]): Float32Array => {
-    const out = new Float32Array(positions.length / 3);
+    const out = new Float32Array(compactPositions.length / 3);
     if (!weights) return out;
     const names = new Set(canonicals.flatMap(mhNamesFor));
     for (const [bone, pairs] of Object.entries(weights)) {
@@ -158,54 +371,84 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
     return out;
   };
   const torsoInfluence = influence(['Hips', 'Spine', 'Chest']);
+  const armInfluence = influence(['UpperArm_L', 'UpperArm_R', 'Forearm_L', 'Forearm_R', 'Hand_L', 'Hand_R']);
   const headInfluence = influence(['Head']);
   const hasTorsoWeights = torsoInfluence.some((w) => w > 0);
-
-  const band = (y0: number, y1: number) => {
-    let hx = 0, hz = 0;
-    for (let v = 0; v < positions.length / 3; v++) {
-      const i = v * 3;
-      const y = positions[i + 1];
-      if (y < y0 * H || y > y1 * H) continue;
-      const torso = hasTorsoWeights ? torsoInfluence[v] > 0.2 : Math.abs(positions[i]) < 0.14 * H;
-      if (!torso) continue;
-      hx = Math.max(hx, Math.abs(positions[i]));
-      hz = Math.max(hz, Math.abs(positions[i + 2]));
-    }
-    return { hx, hz, torsoX: hx };
-  };
-
-  // Skull bounds from the real head vertices, not from bone endpoints. The
-  // shared head/hair contract uses a sphere radius, so take the largest
-  // horizontal half-extent; height/depth stay available for style-exact fits.
-  let headMinX = Infinity, headMaxX = -Infinity;
-  let headMinY = Infinity, headMaxY = -Infinity;
-  let headMinZ = Infinity, headMaxZ = -Infinity;
-  for (let v = 0; v < positions.length / 3; v++) {
-    if (headInfluence[v] <= 0.2) continue;
-    const i = v * 3;
-    headMinX = Math.min(headMinX, positions[i]); headMaxX = Math.max(headMaxX, positions[i]);
-    headMinY = Math.min(headMinY, positions[i + 1]); headMaxY = Math.max(headMaxY, positions[i + 1]);
-    headMinZ = Math.min(headMinZ, positions[i + 2]); headMaxZ = Math.max(headMaxZ, positions[i + 2]);
-  }
-  const headWidth = Number.isFinite(headMinX) ? (headMaxX - headMinX) / 2 : 0.05 * H;
-  const headHeight = Number.isFinite(headMinY) ? (headMaxY - headMinY) / 2 : 0.08 * H;
-  const headDepth = Number.isFinite(headMinZ) ? (headMaxZ - headMinZ) / 2 : 0.06 * H;
-  const headCenterY = Number.isFinite(headMinY) ? (headMinY + headMaxY) / 2 : 0.9 * H;
-  const headCenterZ = Number.isFinite(headMinZ) ? (headMinZ + headMaxZ) / 2 : 0;
-  const headRadius = Math.max(headWidth, headDepth, 0.04 * H);
-  const headBaseY = headCenterY - resolveHeadCenterY(config.head, headRadius);
-
-  const chest = band(0.7, 0.78);
-  const waist = band(0.58, 0.64);
-  const hip = band(0.48, 0.55);
 
   const jY = (k: string, fb: number) => (joints[k] ? joints[k][1] : fb);
   const jX = (k: string, fb: number) => (joints[k] ? Math.abs(joints[k][0]) : fb);
 
-  // Collider radii are measured perpendicular to the real morphed limb bones.
-  // Each segment only counts vertices weighted to its own canonical bone, so
-  // hands, shoulders and the opposite limb cannot inflate the measurement.
+  const neckY = jY('neck01____head', 0.84 * H);
+  const shoulderY = jY('upperarm01.L____head', 0.81 * H);
+  const elbowY = jY('lowerarm01.L____head', 0.62 * H);
+  const wristY = jY('wrist.L____head', 0.49 * H);
+  const hipY = jY('upperleg01.L____head', 0.51 * H);
+  const kneeY = jY('lowerleg01.L____head', 0.28 * H);
+  const ankleY = jY('foot.L____head', 0.05 * H);
+
+  const bandByY = (yLo: number, yHi: number) => {
+    let hx = 0, zMin = Infinity, zMax = -Infinity;
+    for (let v = 0; v < compactPositions.length / 3; v++) {
+      const i = v * 3;
+      const y = compactPositions[i + 1];
+      if (y < yLo || y > yHi) continue;
+      const torso = hasTorsoWeights
+        ? torsoInfluence[v] > 0.35 && armInfluence[v] < 0.2
+        : Math.abs(compactPositions[i]) < 0.14 * H;
+      if (!torso) continue;
+      hx = Math.max(hx, Math.abs(compactPositions[i]));
+      zMin = Math.min(zMin, compactPositions[i + 2]);
+      zMax = Math.max(zMax, compactPositions[i + 2]);
+    }
+    const hz = Number.isFinite(zMin) ? (zMax - zMin) * 0.5 : 0.1 * H;
+    return { hx, hz, torsoX: hx };
+  };
+
+  const torsoSpan = Math.max(0.2, neckY - hipY);
+  const chest = bandByY(hipY + torsoSpan * 0.62, hipY + torsoSpan * 0.84);
+  const waist = bandByY(hipY + torsoSpan * 0.24, hipY + torsoSpan * 0.46);
+  const hip = bandByY(hipY - 0.04, hipY + torsoSpan * 0.16);
+
+  // Skull bounds from real head vertices
+  let headMinX = Infinity, headMaxX = -Infinity;
+  let headMinY = Infinity, headMaxY = -Infinity;
+  let headMinZ = Infinity, headMaxZ = -Infinity;
+  for (let v = 0; v < compactPositions.length / 3; v++) {
+    if (headInfluence[v] <= 0.25) continue;
+    const i = v * 3;
+    headMinX = Math.min(headMinX, compactPositions[i]); headMaxX = Math.max(headMaxX, compactPositions[i]);
+    headMinY = Math.min(headMinY, compactPositions[i + 1]); headMaxY = Math.max(headMaxY, compactPositions[i + 1]);
+    headMinZ = Math.min(headMinZ, compactPositions[i + 2]); headMaxZ = Math.max(headMaxZ, compactPositions[i + 2]);
+  }
+  const headWidth = Number.isFinite(headMinX) ? (headMaxX - headMinX) / 2 : 0.048 * H;
+  const headHeight = Number.isFinite(headMinY) ? (headMaxY - headMinY) / 2 : 0.072 * H;
+  const headDepth = Number.isFinite(headMinZ) ? (headMaxZ - headMinZ) / 2 : 0.058 * H;
+  const headCenterY = Number.isFinite(headMinY) ? (headMinY + headMaxY) / 2 : 0.92 * H;
+  const headCenterZ = Number.isFinite(headMinZ) ? (headMinZ + headMaxZ) / 2 : 0.01;
+  const headRadius = Math.max(headWidth, headDepth, 0.04 * H);
+  const headBaseY = jY('head____head', headCenterY - headHeight * 0.62);
+  const headJoint = joints['head____head'] ?? [0, headBaseY, 0];
+
+  // Fit upper neurocranium ellipsoid in rig.head local space so hair caps & strands conform tightly.
+  const cranYLo = Math.min(facePoints.forehead[1] * 0.48 + facePoints.earL[1] * 0.52, facePoints.browL[1] - 0.015);
+  let cranMaxX = 0;
+  for (let v = 0; v < compactPositions.length / 3; v++) {
+    if (headInfluence[v] <= 0.35) continue;
+    const i = v * 3;
+    if (compactPositions[i + 1] < cranYLo) continue;
+    cranMaxX = Math.max(cranMaxX, Math.abs(compactPositions[i]));
+  }
+  const cranWorldZ = (facePoints.forehead[2] + facePoints.nape[2]) * 0.5;
+  const cranRz = Math.max(0.055, (facePoints.forehead[2] - facePoints.nape[2]) * 0.5);
+  const cranRx = Math.max(0.055, Math.min(headWidth, cranMaxX > 0 ? cranMaxX : headWidth * 0.94));
+  const cranRy = Math.max(0.055, cranRz * 0.96);
+  const cranWorldY = facePoints.crown[1] - cranRy;
+  const cranium = {
+    center: [0, cranWorldY - headJoint[1], cranWorldZ - headJoint[2]] as [number, number, number],
+    radii: [cranRx, cranRy, cranRz] as [number, number, number],
+  };
+
+  // Collider radii measured perpendicular to morphed limb bones
   const segmentRadius = (
     aKey: string,
     bKey: string,
@@ -221,15 +464,15 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
     if (len2 < 1e-8) return 0;
     const side = a[0] >= 0 ? 1 : -1;
     let radius = 0;
-    for (let v = 0; v < positions.length / 3; v++) {
+    for (let v = 0; v < compactPositions.length / 3; v++) {
       const i = v * 3;
-      if (limbInfluence[v] <= 0.2 || positions[i] * side < 0) continue;
-      const px = positions[i] - a[0], py = positions[i + 1] - a[1], pz = positions[i + 2] - a[2];
+      if (limbInfluence[v] <= 0.25 || compactPositions[i] * side < 0) continue;
+      const px = compactPositions[i] - a[0], py = compactPositions[i + 1] - a[1], pz = compactPositions[i + 2] - a[2];
       const t = (px * abx + py * aby + pz * abz) / len2;
       if (t < t0 || t > t1) continue;
       const dx = px - abx * t, dy = py - aby * t, dz = pz - abz * t;
       const d = Math.hypot(dx, dy, dz);
-      if (d < 0.12 * H) radius = Math.max(radius, d);
+      if (d < 0.14 * H) radius = Math.max(radius, d);
     }
     return radius;
   };
@@ -263,16 +506,12 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
   const limbLength = (aL: string, bL: string, aR: string, bR: string, fb: number) =>
     (jointDistance(aL, bL, [fb, 0, 0]) + jointDistance(aR, bR, [fb, 0, 0])) / 2;
 
-  const neckY = jY('neck01____head', 0.87 * H);
-  const shoulderY = jY('upperarm01.L____head', 0.82 * H);
-  const elbowY = jY('lowerarm01.L____head', 0.6 * H);
-  const wristY = jY('wrist.L____head', 0.47 * H);
-  const hipY = jY('upperleg01.L____head', 0.52 * H);
-  const kneeY = jY('lowerleg01.L____head', 0.28 * H);
-  const ankleY = jY('foot.L____head', 0.05 * H);
   return {
     positions,
+    normals,
+    uvs: base.uvs,
     indices: base.indices,
+    compactPositions,
     height: H,
     hipY,
     kneeY,
@@ -288,30 +527,57 @@ export function bakeBody(config: CharacterConfig, totalHeight: number): BakedBod
     headWidth,
     headHeight,
     headDepth,
-    shoulderX: Math.max(chest.torsoX * 1.12, jX('upperarm01.L____head', 0)),
-    hipOffsetX: Math.max(hip.torsoX * 0.5, jX('upperleg01.L____head', 0)),
+    shoulderX: Math.max(chest.torsoX * 1.04, jX('upperarm01.L____head', 0)),
+    hipOffsetX: Math.max(hip.torsoX * 0.45, jX('upperleg01.L____head', 0)),
     chestW: chest.torsoX,
     waistW: waist.torsoX,
     hipW: hip.torsoX,
     torsoDepth: chest.hz,
     armRadius: Math.max(armR, 0.02 * H),
     legRadius: Math.max(legR, 0.03 * H),
-    upperArmLen: limbLength('upperarm01.L____head', 'lowerarm01.L____head', 'upperarm01.R____head', 'lowerarm01.R____head', 0.11 * H),
-    forearmLen: limbLength('lowerarm01.L____head', 'wrist.L____head', 'lowerarm01.R____head', 'wrist.R____head', 0.1 * H),
-    thighLen: limbLength('upperleg01.L____head', 'lowerleg01.L____head', 'upperleg01.R____head', 'lowerleg01.R____head', 0.25 * H),
+    upperArmLen: limbLength('upperarm01.L____head', 'lowerarm01.L____head', 'upperarm01.R____head', 'lowerarm01.R____head', 0.16 * H),
+    forearmLen: limbLength('lowerarm01.L____head', 'wrist.L____head', 'lowerarm01.R____head', 'wrist.R____head', 0.14 * H),
+    thighLen: limbLength('upperleg01.L____head', 'lowerleg01.L____head', 'upperleg01.R____head', 'lowerleg01.R____head', 0.24 * H),
     shinLen: limbLength('lowerleg01.L____head', 'foot.L____head', 'lowerleg01.R____head', 'foot.R____head', 0.23 * H),
     joints,
+    eyeHelpers,
+    facePoints,
+    cranium,
   };
 }
 
 const bakeCache = new Map<string, BakedBody>();
 
-export function getBakedBody(config: CharacterConfig, totalHeight: number): BakedBody {
+export function getBakedBody(config: CharacterConfig, statureOverride?: number): BakedBody {
   const b = config.body;
-  const key = `${b.gender}|${b.age}|${b.musculature}|${b.weight}|${b.bodyFat}|${totalHeight.toFixed(4)}`;
+  const h = config.head;
+  const e = config.eyes;
+  const statureKey = statureOverride !== undefined ? statureOverride.toFixed(4) : 'auto';
+  const key = [
+    b.gender, b.age, b.height, b.weight, b.musculature, b.muscleDefinition,
+    b.bodyFat, b.build, b.headRatio, b.torsoLength, b.armLength, b.legLength,
+    b.shoulderWidth, b.shoulderSlope, b.chestDepth, b.bustVolume,
+    b.waistWidth, b.abdomenVolume, b.hipWidth, b.gluteVolume,
+    b.thighThickness, b.calfThickness, b.armThickness,
+    b.neckLength, b.neckWidth, b.neckDefinition,
+    b.fingerLength, b.palmWidth, b.fingerThickness, b.handSize, b.footSize,
+    b.torsoShape,
+    h.faceWidth, h.faceHeight, h.faceDepth, h.foreheadWidth,
+    h.jawWidth, h.jawAngle, h.chinWidth, h.chinLength, h.chinProjection,
+    h.cheekbone, h.cheekFullness, h.browProminence, h.eyeSocketDepth,
+    h.noseSize, h.noseWidth, h.noseProjection, h.noseBridge,
+    h.earSize, h.earTilt, h.earForward,
+    e.eyeSpacing, e.eyeHeight, e.mouthWidth, e.mouthHeight, e.lipFullness,
+    statureKey,
+  ].join('|');
+
   const cached = bakeCache.get(key);
   if (cached) return cached;
-  const baked = bakeBody(config, totalHeight);
+  if (bakeCache.size > 24) {
+    const first = bakeCache.keys().next().value;
+    if (first !== undefined) bakeCache.delete(first);
+  }
+  const baked = bakeBody(config, statureOverride);
   bakeCache.set(key, baked);
   return baked;
 }

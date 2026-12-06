@@ -39,7 +39,7 @@ export interface InspectorSectionMeta {
 
 export const INSPECTOR_SECTIONS: readonly InspectorSectionMeta[] = [
   { id: 'assetType', index: 1, title: 'Tipo de asset', randomizable: false },
-  { id: 'artStyle', index: 2, title: 'Estilo artístico', randomizable: true, lockKey: 'artStyle' },
+  { id: 'artStyle', index: 2, title: 'Estilo artístico', randomizable: false },
   { id: 'presets', index: 3, title: 'Presets e seeds', randomizable: false },
   { id: 'body', index: 4, title: 'Corpo', randomizable: true, lockKey: 'body' },
   { id: 'head', index: 5, title: 'Cabeça', randomizable: true, lockKey: 'head' },

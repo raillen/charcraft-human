@@ -71,15 +71,8 @@ function sanitizeAgainstDefaults<T>(defaults: T, candidate: unknown): T {
   return candidate === undefined ? defaults : (candidate as T);
 }
 
-function resolveArtStyle(value: unknown): CharacterConfig['artStyle'] {
-  if (value === 'voxel') return 'voxel';
-  if (value === 'highpoly') return 'highpoly';
-  // Legacy 'retro' style was renamed to the PS1 shader preset.
+function resolveArtStyle(_value: unknown): CharacterConfig['artStyle'] {
   return DEFAULT_CHARACTER_CONFIG.artStyle;
-}
-
-function isLegacyRetro(value: unknown): boolean {
-  return value === 'retro';
 }
 
 function resolveAssetCategory(value: unknown): CharacterConfig['assetCategory'] {
@@ -130,10 +123,6 @@ export function mergeCharacterConfig(value: unknown): CharacterConfig {
       ),
     },
   };
-
-  if (isLegacyRetro(partial.artStyle) && !isPlainObject(partial.shader)) {
-    merged.shader = { ...merged.shader, activeShader: 'retro_ps1' };
-  }
 
   return enforceCompatibility(merged);
 }

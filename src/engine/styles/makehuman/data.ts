@@ -37,10 +37,25 @@ const skelGlob = isNode
     }) as Record<string, string>);
 
 export interface BaseMesh {
+  /** Welded body vertex positions (13,380 verts), used for morphing & seamless normal smoothing. */
   positions: Float32Array;
+  /** Welded triangle indices referencing `positions` (for seamless normal computation). */
+  compactIndices: Uint32Array;
+  /** Render triangle indices referencing UV-split render buffers (`renderToCompact`, `uvs`). */
   indices: Uint32Array;
-  /** global base.obj vertex index -> compact body vertex index (-1 = helper). */
+  /** UV coordinates (2 floats per render vertex, matching `indices`). */
+  uvs: Float32Array;
+  /** Render vertex index -> compact welded body vertex index. */
+  renderToCompact: Int32Array;
+  /** Compact welded body vertex index -> global base.obj vertex index. */
+  compactToGlobal: Int32Array;
+  /** Global base.obj vertex index -> compact welded body vertex index (-1 = helper). */
   map: Int32Array;
+  /** Global base.obj vertex indices for MakeHuman helper eye spheres. */
+  eyeHelpers: {
+    L: number[];
+    R: number[];
+  };
 }
 
 export type GenderKey = 'male' | 'female';
@@ -90,41 +105,104 @@ function rawTarget(key: TargetKey): string | null {
   return provider ? provider.target(suffix) : null;
 }
 
-/** Parses base.obj keeping the welded vertex order (targets index into it).
- *  Only the `body` group is mesh; helper geometry (fit helpers, joint cubes)
- *  is excluded from faces but kept in the vertex map for target indexing. */
+/**
+ * Parses base.obj keeping welded vertex order (targets & .mhw weights index into it),
+ * while preserving UV seam splits for crisp UV texturing without normal seams.
+ */
 export function getBaseMesh(): BaseMesh {
   if (baseCache) return baseCache;
   const verts: number[] = [];
-  const faces: number[] = [];
+  const rawUvs: number[] = [];
+  const compactFaces: number[] = [];
+  const renderFacePairs: Array<[number, number]> = [];
+  const eyeL = new Set<number>();
+  const eyeR = new Set<number>();
+
   let group = '';
   for (const line of rawBase().split('\n')) {
     if (line.startsWith('v ')) {
-      const p = line.split(/\s+/);
+      const p = line.trim().split(/\s+/);
       verts.push(parseFloat(p[1]), parseFloat(p[2]), parseFloat(p[3]));
+    } else if (line.startsWith('vt ')) {
+      const p = line.trim().split(/\s+/);
+      rawUvs.push(parseFloat(p[1]), parseFloat(p[2]));
     } else if (line.startsWith('g ')) {
       group = line.slice(2).trim();
-    } else if (line.startsWith('f ') && group === 'body') {
-      const idx = line
-        .split(/\s+/)
-        .slice(1)
-        .map((tok) => parseInt(tok.split('/')[0], 10) - 1);
-      for (let i = 1; i < idx.length - 1; i++) {
-        faces.push(idx[0], idx[i], idx[i + 1]);
+    } else if (line.startsWith('f ')) {
+      const tokens = line.trim().split(/\s+/).slice(1);
+      const parsed = tokens.map((tok) => {
+        const parts = tok.split('/');
+        const vi = parseInt(parts[0], 10) - 1;
+        const vti = parts[1] ? parseInt(parts[1], 10) - 1 : -1;
+        return [vi, vti] as [number, number];
+      });
+      if (group === 'body') {
+        for (let i = 1; i < parsed.length - 1; i++) {
+          compactFaces.push(parsed[0][0], parsed[i][0], parsed[i + 1][0]);
+          renderFacePairs.push(parsed[0], parsed[i], parsed[i + 1]);
+        }
+      } else if (group === 'helper-l-eye') {
+        for (const [vi] of parsed) eyeL.add(vi);
+      } else if (group === 'helper-r-eye') {
+        for (const [vi] of parsed) eyeR.add(vi);
       }
     }
   }
+
   const map = new Int32Array(verts.length / 3).fill(-1);
   const compact: number[] = [];
-  for (const gi of faces) {
+  const compactToGlobalArr: number[] = [];
+  for (const gi of compactFaces) {
     if (map[gi] < 0) {
       map[gi] = compact.length / 3;
       compact.push(verts[gi * 3], verts[gi * 3 + 1], verts[gi * 3 + 2]);
+      compactToGlobalArr.push(gi);
     }
   }
-  const indices = new Uint32Array(faces.length);
-  for (let i = 0; i < faces.length; i++) indices[i] = map[faces[i]];
-  baseCache = { positions: new Float32Array(compact), indices, map };
+  const compactIndices = new Uint32Array(compactFaces.length);
+  for (let i = 0; i < compactFaces.length; i++) {
+    compactIndices[i] = map[compactFaces[i]];
+  }
+
+  // Split vertices only at UV seams so smooth normals can be computed on welded `compact`
+  // and copied seamlessly across UV boundaries.
+  const pairToRender = new Map<number, number>();
+  const renderToCompactArr: number[] = [];
+  const uvsArr: number[] = [];
+  const indices = new Uint32Array(renderFacePairs.length);
+
+  for (let i = 0; i < renderFacePairs.length; i++) {
+    const [gi, vti] = renderFacePairs[i];
+    const ci = map[gi];
+    const uvSlot = vti >= 0 ? vti : 0;
+    const key = ci * 65536 + uvSlot;
+    let ri = pairToRender.get(key);
+    if (ri === undefined) {
+      ri = renderToCompactArr.length;
+      pairToRender.set(key, ri);
+      renderToCompactArr.push(ci);
+      if (vti >= 0 && vti * 2 + 1 < rawUvs.length) {
+        uvsArr.push(rawUvs[vti * 2], rawUvs[vti * 2 + 1]);
+      } else {
+        uvsArr.push(0, 0);
+      }
+    }
+    indices[i] = ri;
+  }
+
+  baseCache = {
+    positions: new Float32Array(compact),
+    compactIndices,
+    indices,
+    uvs: new Float32Array(uvsArr),
+    renderToCompact: new Int32Array(renderToCompactArr),
+    compactToGlobal: new Int32Array(compactToGlobalArr),
+    map,
+    eyeHelpers: {
+      L: [...eyeL],
+      R: [...eyeR],
+    },
+  };
   return baseCache;
 }
 
@@ -140,7 +218,7 @@ export function getFullPositions(): Float32Array {
   const verts: number[] = [];
   for (const line of rawBase().split('\n')) {
     if (line.startsWith('v ')) {
-      const p = line.split(/\s+/);
+      const p = line.trim().split(/\s+/);
       verts.push(parseFloat(p[1]), parseFloat(p[2]), parseFloat(p[3]));
     }
   }

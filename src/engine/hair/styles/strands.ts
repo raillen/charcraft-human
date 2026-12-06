@@ -144,7 +144,7 @@ export function addShortCurls(ctx: HairStyleContext, surfaceAccent = false): voi
       if (outward.z > 0.45 && outward.y < 0.42) continue;
       if (ctx.fit.coverElevation !== null && outward.y > Math.sin(ctx.fit.coverElevation + 0.04)) continue;
       const shellRadius = r * (1.13 + vol * 0.12) * ctx.fit.afroScale;
-      start = new THREE.Vector3(0, ctx.cy + r * 0.025 * ctx.fit.afroScale, -r * 0.015).addScaledVector(outward, shellRadius);
+      start = new THREE.Vector3(0, ctx.cy + r * 0.025 * ctx.fit.afroScale, ctx.cz - r * 0.015).addScaledVector(outward, shellRadius);
       tangent = new THREE.Vector3().crossVectors(outward, new THREE.Vector3(0, 1, 0)).normalize();
       length = r * (0.28 + vol * 0.08) * rng.range(0.9, 1.15);
     } else {

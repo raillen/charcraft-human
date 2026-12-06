@@ -36,64 +36,6 @@ export interface StyleRules {
   applyIdentity(next: CharacterConfig, previousStyle: ArtStyleId): void;
 }
 
-export const HIGH_POLY_RULES: StyleRules = {
-  id: 'highpoly',
-  baseMeshPreview: true,
-  restoreHiResOnLeaveRetro: true,
-  blocky: false,
-  showWardrobe: true,
-  poseCollision: true,
-  headShapePool: (gender) =>
-    gender === 'feminine'
-      ? ['oval', 'heart', 'round', 'diamond', 'oblong']
-      : gender === 'masculine'
-      ? ['oval', 'square', 'diamond', 'rectangle', 'triangle', 'oblong']
-      : ['oval', 'round', 'square', 'diamond', 'heart', 'oblong', 'rectangle', 'triangle'],
-  eyeStylePool: (gender) =>
-    gender === 'feminine'
-      ? ['expressive', 'anime', 'large_cartoon']
-      : ['expressive', 'determined', 'minimal', 'half_closed', 'large_cartoon'],
-  eyebrowStylePool: (gender) =>
-    gender === 'feminine' ? ['arched', 'natural', 'thin'] : ['natural', 'thick', 'angry', 'arched'],
-  applyIdentity: (next, previousStyle) => {
-    next.materials.textureResolution = 512;
-    next.materials.textureFilter = 'linear';
-    next.materials.polyDensity = 1.25;
-    next.materials.handPaintedShading = 0.62;
-    if (next.shader.activeShader === 'standard' && previousStyle === 'voxel') {
-      next.shader.activeShader = 'hand_painted';
-    }
-    next.shader.aoStrength = 0.48;
-    if (next.eyes.eyeStyle === 'pixel') next.eyes.eyeStyle = 'expressive';
-    if (next.eyes.eyebrowStyle === 'pixel') next.eyes.eyebrowStyle = 'natural';
-  },
-};
-
-export const VOXEL_RULES: StyleRules = {
-  id: 'voxel',
-  baseMeshPreview: false,
-  restoreHiResOnLeaveRetro: false,
-  blocky: true,
-  showWardrobe: true,
-  poseCollision: true,
-  headShapePool: () => ['blocky', 'square'],
-  eyeStylePool: () => ['pixel', 'minimal', 'expressive'],
-  eyebrowStylePool: () => ['pixel'],
-  applyIdentity: (next) => {
-    next.materials.textureResolution = 64;
-    next.materials.textureFilter = 'nearest';
-    next.materials.polyDensity = 0.85;
-    next.shader.activeShader = 'standard';
-    next.shader.ps1VertexSnap = 0;
-    next.shader.ps1AffineWarp = 0;
-    next.shader.dithering = 0;
-    next.shader.posterize = 0;
-    next.shader.outlineEnabled = false;
-    next.eyes.eyeStyle = 'pixel';
-    next.eyes.eyebrowStyle = 'pixel';
-  },
-};
-
 export const MAKEHUMAN_RULES: StyleRules = {
   id: 'makehuman',
   baseMeshPreview: true,
@@ -117,8 +59,6 @@ export const MAKEHUMAN_RULES: StyleRules = {
 };
 
 const STYLE_RULES: Record<ArtStyleId, StyleRules> = {
-  highpoly: HIGH_POLY_RULES,
-  voxel: VOXEL_RULES,
   makehuman: MAKEHUMAN_RULES,
 };
 

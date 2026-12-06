@@ -2,12 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_CONFIG } from '../core/catalog';
+import { resolveHeadCenterY } from '../core/headProfiles';
 import { randomizeCharacter } from '../core/prng';
 import { CharacterConfig } from '../types/character';
-import { ModularCharacterAssembly } from './characterBuilder';
+import { computeBodyMetrics } from './anatomy/bodyMetrics';
+import { computeFaceLandmarks } from './anatomy/landmarks';
 import { BONE_INDEX, validateSkinAttributes } from './anatomy/skinWeights';
-import { resolveBottomLegCutoff } from './garments/fitting';
+import { buildBack } from './builders/accessories/back';
+import { buildBelt } from './builders/accessories/belt';
+import { AccessoryBuildContext } from './builders/accessories/context';
+import { buildHeadwear } from './builders/accessories/headwear';
+import { buildBody } from './builders/body';
+import { buildBottom } from './builders/bottom';
+import { ModuleBuildContext } from './builders/context';
+import { buildTop } from './builders/top';
+import { ModularCharacterAssembly } from './characterBuilder';
+import { disposeObject3D } from './dispose';
 import { isLegsCoveredByBottom } from './garments/coverage';
+import { resolveBottomLegCutoff } from './garments/fitting';
+import { createHumanoidRig, resetRigToRestPose } from './rigSystem';
+import { createStyledMaterial, DEFAULT_SCENE_LIGHT_STATE } from './shaderSystem';
+import { ensureMakeHumanTestProvider } from './styles/makehuman/testProvider';
+
+ensureMakeHumanTestProvider();
 
 const BOTTOMS: CharacterConfig['bottom']['style'][] = [
   'skirt_short',
@@ -31,7 +48,7 @@ function assertFinite(root: THREE.Object3D, label: string): void {
   });
 }
 
-test('randomized character batch keeps torso, skirts and accessories coherent', () => {
+test('randomized MakeHuman assembly builds finite skinned body and hair across seeds', () => {
   for (let i = 0; i < 48; i++) {
     const seed = `MOTION-QC-${String(i + 1).padStart(2, '0')}`;
     const config = randomizeCharacter(structuredClone(DEFAULT_CHARACTER_CONFIG), seed, {});
@@ -40,32 +57,100 @@ test('randomized character batch keeps torso, skirts and accessories coherent', 
     config.rig.isPlaying = true;
     const assembly = new ModularCharacterAssembly(config, false);
     try {
+      assert.equal(config.artStyle, 'makehuman');
       assertFinite(assembly.rig.root, seed);
+      const mhBody = assembly.rig.root.getObjectByName('MakeHuman_Body');
+      assert.ok(mhBody instanceof THREE.SkinnedMesh, `${seed}: missing MakeHuman_Body`);
       assembly.rig.root.traverse((object) => {
         if (!(object instanceof THREE.SkinnedMesh)) return;
         const result = validateSkinAttributes(object.geometry, assembly.rig.allBones.length);
         assert.equal(result.valid, true, `${seed}: ${object.name}: ${result.reason ?? ''}`);
       });
+    } finally {
+      assembly.dispose();
+    }
+  }
+});
 
-      const top = assembly.rig.root.getObjectByName('Top_OuterTorso');
-      if (top instanceof THREE.Mesh && config.artStyle !== 'voxel') {
+test('randomized garment and accessory builders stay coherent and skin-weighted', () => {
+  for (let i = 0; i < 48; i++) {
+    const seed = `MOTION-QC-${String(i + 1).padStart(2, '0')}`;
+    const config = randomizeCharacter(structuredClone(DEFAULT_CHARACTER_CONFIG), seed, {});
+    config.bottom.style = BOTTOMS[i % BOTTOMS.length];
+    config.rig.animation = i % 2 === 0 ? 'walk' : 'run';
+    config.rig.isPlaying = true;
+
+    const rig = createHumanoidRig();
+    const metrics = computeBodyMetrics(config);
+    const landmarks = computeFaceLandmarks(config, metrics.headRadius);
+    resetRigToRestPose(rig, metrics);
+
+    const makeMat: ModuleBuildContext['makeMat'] = (spec, matConfig, wireframe) =>
+      createStyledMaterial(spec, matConfig.shader, wireframe, DEFAULT_SCENE_LIGHT_STATE);
+
+    const ctx: ModuleBuildContext = {
+      config,
+      wireframe: false,
+      rig,
+      metrics,
+      landmarks,
+      makeMat,
+      addOutline: () => {},
+      register: (_slot, parent, group) => parent.add(group),
+      clear: () => {},
+    };
+
+    const accCtx: AccessoryBuildContext = {
+      config,
+      rig,
+      metrics,
+      landmarks,
+      style: config.artStyle,
+      poly: config.materials.polyDensity,
+      radius: metrics.headRadius,
+      faceWidth: config.head.faceWidth * (config.body.gender === 'feminine' ? 0.96 : 1),
+      crownY: resolveHeadCenterY(config.head, metrics.headRadius),
+      wireframe: false,
+      goldMetalMat: makeMat({ color: '#E2B857', roughness: 0.24, metalness: 0.82 }, config, false),
+      makeMat,
+      addOutline: () => {},
+      register: (parent, group) => parent.add(group),
+    };
+
+    try {
+      buildBody(ctx);
+      buildTop(ctx);
+      buildBottom(ctx);
+      buildHeadwear(accCtx);
+      buildBack(accCtx);
+      buildBelt(accCtx);
+
+      assertFinite(rig.root, seed);
+      rig.root.traverse((object) => {
+        if (!(object instanceof THREE.SkinnedMesh)) return;
+        const result = validateSkinAttributes(object.geometry, rig.allBones.length);
+        assert.equal(result.valid, true, `${seed}: ${object.name}: ${result.reason ?? ''}`);
+      });
+
+      const top = rig.root.getObjectByName('Top_OuterTorso');
+      if (top instanceof THREE.Mesh) {
         top.geometry.computeBoundingBox();
         assert.ok(
-          top.geometry.boundingBox!.min.y >= assembly.metrics.hipY * 0.9,
+          top.geometry.boundingBox!.min.y >= metrics.hipY * 0.9,
           `${seed}: top torso escaped the chest/hip region`
         );
       }
 
       if (['skirt_short', 'skirt_long', 'dress_skirt'].includes(config.bottom.style)) {
-        const skirt = assembly.rig.root.getObjectByName('Skirt_Skinned');
+        const skirt = rig.root.getObjectByName('Skirt_Skinned');
         assert.ok(skirt instanceof THREE.SkinnedMesh, `${seed}: missing skinned skirt`);
         const skirtMaterial = Array.isArray(skirt.material) ? skirt.material[0] : skirt.material;
         assert.equal(skirtMaterial.userData.clothLegCollision, true, `${seed}: skirt collision missing`);
       }
 
-      const cutoffY = resolveBottomLegCutoff(config, assembly.metrics);
-      if (cutoffY !== null && config.artStyle !== 'voxel') {
-        const body = assembly.rig.root.getObjectByName('Body_Skinned');
+      const cutoffY = resolveBottomLegCutoff(config, metrics);
+      if (cutoffY !== null) {
+        const body = rig.root.getObjectByName('Body_Skinned');
         assert.ok(body instanceof THREE.SkinnedMesh, `${seed}: missing body surface`);
         const index = body.geometry.index!;
         const { position, skinIndex, skinWeight } = body.geometry.attributes;
@@ -89,17 +174,17 @@ test('randomized character batch keeps torso, skirts and accessories coherent', 
         assert.equal(legTriangles === 0, isLegsCoveredByBottom(config), `${seed}: incorrect leg coverage`);
       }
 
-      if (config.accessories.back === 'cape' && config.artStyle !== 'voxel') {
-        const cape = assembly.rig.root.getObjectByName('Cape_Skinned');
+      if (config.accessories.back === 'cape') {
+        const cape = rig.root.getObjectByName('Cape_Skinned');
         assert.ok(cape instanceof THREE.SkinnedMesh, `${seed}: cape must be skinned`);
         cape.geometry.computeBoundingBox();
         const box = cape.geometry.boundingBox!;
-        assert.ok(box.min.z < -assembly.metrics.torsoDepth, `${seed}: cape must drape behind the body`);
-        assert.ok(box.max.x - box.min.x > assembly.metrics.chestW, `${seed}: cape width collapsed`);
+        assert.ok(box.min.z < -metrics.torsoDepth, `${seed}: cape must drape behind the body`);
+        assert.ok(box.max.x - box.min.x > metrics.chestW, `${seed}: cape width collapsed`);
       }
 
-      if (config.accessories.belt !== 'none' && config.artStyle !== 'voxel') {
-        const belt = assembly.rig.root.getObjectByName('Belt');
+      if (config.accessories.belt !== 'none') {
+        const belt = rig.root.getObjectByName('Belt');
         assert.ok(belt, `${seed}: missing fitted belt`);
         let skinnedParts = 0;
         belt.traverse((object) => {
@@ -109,15 +194,16 @@ test('randomized character batch keeps torso, skirts and accessories coherent', 
       }
 
       if (config.accessories.headwear !== 'none') {
-        assert.ok(assembly.rig.root.getObjectByName('Headwear'), `${seed}: missing headwear`);
+        assert.ok(rig.root.getObjectByName('Headwear'), `${seed}: missing headwear`);
       }
 
-      const satchel = assembly.rig.root.getObjectByName('satchel-bag');
+      const satchel = rig.root.getObjectByName('satchel-bag');
       if (satchel) {
         assert.equal(satchel.userData.clearance, true, `${seed}: satchel intersects the rig`);
       }
     } finally {
-      assembly.dispose();
+      disposeObject3D(rig.root);
+      rig.skeletonHelper.dispose();
     }
   }
 });

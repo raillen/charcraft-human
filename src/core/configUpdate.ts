@@ -36,7 +36,12 @@ export function patchCharacterSection<K extends PatchableSectionKey>(
 export function applyColorPalette(config: CharacterConfig, palette: ColorPalette): CharacterConfig {
   return {
     ...config,
-    body: { ...config.body, skinColor: palette.colors.skin },
+    body: {
+      ...config.body,
+      skinColor: palette.colors.skin,
+      basewearColor: palette.colors.bottomPrimary,
+      basewearTrimColor: palette.colors.topAccent,
+    },
     hair: {
       ...config.hair,
       primaryColor: palette.colors.hair,

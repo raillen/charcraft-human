@@ -71,7 +71,13 @@ export function buildModularHairGroup(ctx: BuildHairContext): THREE.Group | null
   const fw = surfaceParams.head.faceWidth * (config.body.gender === 'feminine' ? 0.96 : 1.0);
   const vol = config.hair.volume;
   const len = config.hair.length;
-  const cy = getStyleRules(style).blocky ? r * 0.96 : resolveHeadCenterY(surfaceParams.head, r);
+  const cran = surfaceParams.craniumFit;
+  const cy = getStyleRules(style).blocky
+    ? r * 0.96
+    : cran
+      ? cran.center[1]
+      : resolveHeadCenterY(surfaceParams.head, r);
+  const cz = cran ? cran.center[2] : 0;
 
   const fit = getHeadwearHairFit(config.accessories.headwear);
   const hatScale = fit.crownScale;
@@ -171,7 +177,7 @@ export function buildModularHairGroup(ctx: BuildHairContext): THREE.Group | null
   const skullPt = (nx: number, ny: number, nz: number, outPad = 0) => {
     const p = deformHeadPoint(nx, ny, nz, surfaceParams);
     if (outPad !== 0) {
-      const dir = p.clone().sub(new THREE.Vector3(0, cy, 0)).normalize();
+      const dir = p.clone().sub(new THREE.Vector3(0, cy, cz)).normalize();
       p.addScaledVector(dir, outPad);
     }
     return p;
@@ -189,6 +195,7 @@ export function buildModularHairGroup(ctx: BuildHairContext): THREE.Group | null
     vol,
     len,
     cy,
+    cz,
     fit,
     hatScale,
     hairGroup,

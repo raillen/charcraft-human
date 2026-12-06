@@ -341,6 +341,17 @@ export function randomizeCharacter(
     next.body.palmWidth = pickOrKeep(locks, 'body', 'palmWidth', current.body.palmWidth, round2(rng.range(0.91, 1.09)));
     next.body.fingerThickness = pickOrKeep(locks, 'body', 'fingerThickness', current.body.fingerThickness, round2(rng.range(0.89, 1.10)));
     next.body.fingerLength = pickOrKeep(locks, 'body', 'fingerLength', current.body.fingerLength, round2(rng.range(0.91, 1.13)));
+    next.body.muscleDefinition = pickOrKeep(locks, 'body', 'muscleDefinition', current.body.muscleDefinition, round2(clamp(next.body.musculature * 0.78 + (1 - next.body.bodyFat) * 0.25 + rng.range(-0.1, 0.12), 0.05, 1)));
+    next.body.torsoLength = pickOrKeep(locks, 'body', 'torsoLength', current.body.torsoLength, round2(rng.range(0.93, 1.08)));
+    next.body.shoulderSlope = pickOrKeep(locks, 'body', 'shoulderSlope', current.body.shoulderSlope, round2(effectiveGender === 'feminine' ? rng.range(0.45, 0.72) : rng.range(0.28, 0.58)));
+    next.body.chestDepth = pickOrKeep(locks, 'body', 'chestDepth', current.body.chestDepth, round2(rng.range(0.9, 1.14)));
+    next.body.bustVolume = pickOrKeep(locks, 'body', 'bustVolume', current.body.bustVolume, round2(effectiveGender === 'feminine' ? rng.range(0.35, 0.82) : rng.range(0.18, 0.5)));
+    next.body.waistWidth = pickOrKeep(locks, 'body', 'waistWidth', current.body.waistWidth, round2(effectiveGender === 'feminine' ? rng.range(0.82, 1.04) : rng.range(0.88, 1.12)));
+    next.body.abdomenVolume = pickOrKeep(locks, 'body', 'abdomenVolume', current.body.abdomenVolume, round2(clamp(next.body.bodyFat * 0.72 + rng.range(-0.08, 0.15), 0.05, 0.95)));
+    next.body.gluteVolume = pickOrKeep(locks, 'body', 'gluteVolume', current.body.gluteVolume, round2(effectiveGender === 'feminine' ? rng.range(0.42, 0.82) : rng.range(0.28, 0.62)));
+    next.body.thighThickness = pickOrKeep(locks, 'body', 'thighThickness', current.body.thighThickness, round2(rng.range(0.88, 1.15)));
+    next.body.calfThickness = pickOrKeep(locks, 'body', 'calfThickness', current.body.calfThickness, round2(rng.range(0.88, 1.15)));
+    next.body.armThickness = pickOrKeep(locks, 'body', 'armThickness', current.body.armThickness, round2(rng.range(0.88, 1.16)));
   }
 
   const genderPool = GENDER_ITEM_POOLS[next.body.gender];
@@ -533,7 +544,7 @@ export function randomizeCharacter(
 }
 
 /**
- * Applies art-style identity defaults cleanly when switching between High Quality Low Poly and Voxel.
+ * Applies art-style identity defaults cleanly for the active MakeHuman style.
  */
 export function applyArtStyleIdentity(config: CharacterConfig, styleId: ArtStyleId): CharacterConfig {
   const next = structuredClone(config);
@@ -620,6 +631,15 @@ export function enforceCompatibility(config: CharacterConfig): CharacterConfig {
   out.eyes.mouthWidth = clampFinite(out.eyes.mouthWidth, 0.8, 1.2, 1);
   out.eyes.mouthHeight = clampFinite(out.eyes.mouthHeight, -0.15, 0.15, 0);
   out.eyes.lipFullness = clampFinite(out.eyes.lipFullness, 0, 1, 0.45);
+
+  if (out.body.basewear !== 'none' && out.body.basewear !== 'athletic' && out.body.basewear !== 'shorts') {
+    out.body.basewear = 'none';
+  }
+  if (typeof out.body.basewearColor !== 'string') out.body.basewearColor = '#363A42';
+  if (typeof out.body.basewearTrimColor !== 'string') out.body.basewearTrimColor = '#8D939E';
+  if (['star_cheek', 'glitter', 'star_eye', 'half_mask'].includes(out.face.makeup)) {
+    out.face.makeup = 'none';
+  }
 
   if (out.top.style === 'overall_top' && out.bottom.style === 'dress_skirt') {
     out.bottom.style = 'overalls';

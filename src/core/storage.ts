@@ -34,7 +34,7 @@ export interface PersistedStudioState {
   shortcuts: ShortcutMap;
 }
 
-export const DEFAULT_OPEN_ACCORDIONS = ['artStyle', 'presets', 'body'];
+export const DEFAULT_OPEN_ACCORDIONS = ['presets', 'body'];
 
 const MIN_INSPECTOR_WIDTH = 280;
 const MAX_INSPECTOR_WIDTH = 520;

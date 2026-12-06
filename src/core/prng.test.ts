@@ -10,23 +10,22 @@ import {
 } from './prng';
 import { ART_STYLES, DEFAULT_CHARACTER_CONFIG, GENDER_ITEM_POOLS, isArtStyleAvailable } from './catalog';
 
-test('art styles keep Voxel selectable in UI but out of the random pool', () => {
+test('art styles expose only makehuman and keep it in random pool', () => {
   const ids = ART_STYLES.map((s) => s.id);
-  assert.deepEqual(ids, ['highpoly', 'voxel', 'makehuman']);
-  assert.equal(isArtStyleAvailable('highpoly'), true);
-  assert.equal(isArtStyleAvailable('voxel'), true);
-  assert.equal(ART_STYLES.find((s) => s.id === 'voxel')?.inRandomPool, false);
+  assert.deepEqual(ids, ['makehuman']);
+  assert.equal(isArtStyleAvailable('makehuman'), true);
+  assert.equal(ART_STYLES.find((s) => s.id === 'makehuman')?.inRandomPool, true);
 });
 
-test('random art-style generation never selects disabled Voxel', () => {
-  for (let i = 0; i < 24; i++) {
+test('random art-style generation always selects makehuman', () => {
+  for (let i = 0; i < 12; i++) {
     const config = randomizeCharacter(
       structuredClone(DEFAULT_CHARACTER_CONFIG),
       `ART-STYLE-QC-${i}`,
       {},
       'artStyle'
     );
-    assert.equal(config.artStyle, 'highpoly');
+    assert.equal(config.artStyle, 'makehuman');
   }
 });
 
@@ -160,18 +159,19 @@ test('adaptCharacterToGender updates gender-incompatible clothing and accessorie
   assert.notEqual(masc.accessories.neckwear, 'choker');
 });
 
-test('applyArtStyleIdentity switches style-specific texture and shader defaults', () => {
-  const voxel = applyArtStyleIdentity(DEFAULT_CHARACTER_CONFIG, 'voxel');
-  assert.equal(voxel.artStyle, 'voxel');
-  assert.equal(voxel.materials.textureResolution, 64);
-  assert.equal(voxel.materials.textureFilter, 'nearest');
-  assert.equal(voxel.eyes.eyeStyle, 'pixel');
+test('applyArtStyleIdentity applies MakeHuman texture and shader defaults', () => {
+  const dirty = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  dirty.materials.textureResolution = 64;
+  dirty.materials.textureFilter = 'nearest';
+  dirty.eyes.eyeStyle = 'pixel';
+  dirty.shader.activeShader = 'cel';
 
-  const hq = applyArtStyleIdentity(voxel, 'highpoly');
-  assert.equal(hq.artStyle, 'highpoly');
-  assert.equal(hq.materials.textureResolution, 512);
-  assert.equal(hq.materials.textureFilter, 'linear');
-  assert.equal(hq.eyes.eyeStyle, 'expressive');
+  const mh = applyArtStyleIdentity(dirty, 'makehuman');
+  assert.equal(mh.artStyle, 'makehuman');
+  assert.equal(mh.materials.textureResolution, 512);
+  assert.equal(mh.materials.textureFilter, 'linear');
+  assert.equal(mh.shader.activeShader, 'standard');
+  assert.equal(mh.eyes.eyeStyle, 'expressive');
 });
 
 test('enforceCompatibility clamps extreme values and reconciles overall combinations', () => {

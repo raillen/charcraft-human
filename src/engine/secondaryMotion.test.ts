@@ -2,29 +2,95 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_CONFIG } from '../core/catalog';
-import { ModularCharacterAssembly } from './characterBuilder';
-import { evaluateRigPose } from './rigSystem';
-import { createMotionState, hairMotionTarget, stepHairMotion, applySecondaryMotion } from './secondaryMotion';
+import { resolveHeadCenterY } from '../core/headProfiles';
+import { CharacterConfig } from '../types/character';
+import { computeBodyMetrics } from './anatomy/bodyMetrics';
+import { computeFaceLandmarks } from './anatomy/landmarks';
 import { validateSkinAttributes } from './anatomy/skinWeights';
+import { buildBack } from './builders/accessories/back';
+import { AccessoryBuildContext } from './builders/accessories/context';
+import { buildBottom } from './builders/bottom';
+import { ModuleBuildContext } from './builders/context';
+import { buildTop } from './builders/top';
+import { ModularCharacterAssembly } from './characterBuilder';
+import { disposeObject3D } from './dispose';
+import { createHumanoidRig, evaluateRigPose, resetRigToRestPose } from './rigSystem';
+import { applySecondaryMotion, createMotionState, hairMotionTarget, stepHairMotion } from './secondaryMotion';
+import { createStyledMaterial, DEFAULT_SCENE_LIGHT_STATE } from './shaderSystem';
+import { ensureMakeHumanTestProvider } from './styles/makehuman/testProvider';
+
+ensureMakeHumanTestProvider();
 
 const neutralJoints = structuredClone(DEFAULT_CHARACTER_CONFIG.rig.customJoints);
+
+function buildClothRig(config: CharacterConfig) {
+  const rig = createHumanoidRig();
+  const metrics = computeBodyMetrics(config);
+  const landmarks = computeFaceLandmarks(config, metrics.headRadius);
+  resetRigToRestPose(rig, metrics);
+
+  const makeMat: ModuleBuildContext['makeMat'] = (spec, matConfig, wireframe) =>
+    createStyledMaterial(spec, matConfig.shader, wireframe, DEFAULT_SCENE_LIGHT_STATE);
+
+  const ctx: ModuleBuildContext = {
+    config,
+    wireframe: false,
+    rig,
+    metrics,
+    landmarks,
+    makeMat,
+    addOutline: () => {},
+    register: (_slot, parent, group) => parent.add(group),
+    clear: () => {},
+  };
+
+  const accCtx: AccessoryBuildContext = {
+    config,
+    rig,
+    metrics,
+    landmarks,
+    style: config.artStyle,
+    poly: config.materials.polyDensity,
+    radius: metrics.headRadius,
+    faceWidth: config.head.faceWidth * (config.body.gender === 'feminine' ? 0.96 : 1),
+    crownY: resolveHeadCenterY(config.head, metrics.headRadius),
+    wireframe: false,
+    goldMetalMat: makeMat({ color: '#E2B857', roughness: 0.24, metalness: 0.82 }, config, false),
+    makeMat,
+    addOutline: () => {},
+    register: (parent, group) => parent.add(group),
+  };
+
+  buildTop(ctx);
+  buildBottom(ctx);
+  buildBack(accCtx);
+
+  return {
+    rig,
+    metrics,
+    dispose: () => {
+      disposeObject3D(rig.root);
+      rig.skeletonHelper.dispose();
+    },
+  };
+}
 
 test('top torso and chest stay in anatomical rest space', () => {
   const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
   config.bottom.style = 'skirt_long';
   config.top.style = 'tshirt';
-  const assembly = new ModularCharacterAssembly(config, false);
+  const built = buildClothRig(config);
   try {
-    const top = assembly.rig.root.getObjectByName('Top_OuterTorso');
+    const top = built.rig.root.getObjectByName('Top_OuterTorso');
     assert.ok(top instanceof THREE.Mesh);
     top.geometry.computeBoundingBox();
     const minY = top.geometry.boundingBox!.min.y;
     const maxY = top.geometry.boundingBox!.max.y;
-    assert.ok(minY >= assembly.metrics.hipY * 0.95, 'top must begin at the hips, not at the feet');
-    assert.ok(maxY <= assembly.metrics.hipY + assembly.metrics.torsoHeight * 1.1);
-    assert.ok(maxY > assembly.metrics.hipY + assembly.metrics.torsoHeight * 0.8);
+    assert.ok(minY >= built.metrics.hipY * 0.95, 'top must begin at the hips, not at the feet');
+    assert.ok(maxY <= built.metrics.hipY + built.metrics.torsoHeight * 1.1);
+    assert.ok(maxY > built.metrics.hipY + built.metrics.torsoHeight * 0.8);
   } finally {
-    assembly.dispose();
+    built.dispose();
   }
 });
 
@@ -32,26 +98,26 @@ test('skirt, torso and pelvis are skinned and follow their animated bones', () =
   const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
   config.bottom.style = 'skirt_long';
   config.top.style = 'tshirt';
-  const assembly = new ModularCharacterAssembly(config, false);
+  const built = buildClothRig(config);
   try {
-    const skirt = assembly.rig.root.getObjectByName('Skirt_Skinned');
+    const skirt = built.rig.root.getObjectByName('Skirt_Skinned');
     assert.ok(skirt instanceof THREE.SkinnedMesh);
-    assert.equal(validateSkinAttributes(skirt.geometry, assembly.rig.allBones.length).valid, true);
+    assert.equal(validateSkinAttributes(skirt.geometry, built.rig.allBones.length).valid, true);
     const before = new THREE.Vector3().fromBufferAttribute(skirt.geometry.attributes.position, 0);
-    evaluateRigPose(assembly.rig, assembly.metrics, 'neutral', 'walk', true, 0.25, 'upright', neutralJoints);
-    assembly.rig.root.updateMatrixWorld(true);
-    assembly.rig.skeleton.update();
+    evaluateRigPose(built.rig, built.metrics, 'neutral', 'walk', true, 0.25, 'upright', neutralJoints);
+    built.rig.root.updateMatrixWorld(true);
+    built.rig.skeleton.update();
     const after = before.clone();
     skirt.applyBoneTransform(0, after);
     assert.ok(after.distanceTo(before) > 0.001, 'skirt hem must move with the legs');
 
-    assembly.rig.root.traverse((object) => {
+    built.rig.root.traverse((object) => {
       if (!(object instanceof THREE.SkinnedMesh)) return;
-      const result = validateSkinAttributes(object.geometry, assembly.rig.allBones.length);
+      const result = validateSkinAttributes(object.geometry, built.rig.allBones.length);
       assert.equal(result.valid, true, `${object.name}: ${result.reason ?? ''}`);
     });
   } finally {
-    assembly.dispose();
+    built.dispose();
   }
 });
 
@@ -77,16 +143,16 @@ test('long coat hem has secondary motion and leg collision', () => {
   config.top.style = 'coat';
   config.rig.animation = 'walk';
   config.rig.isPlaying = true;
-  const assembly = new ModularCharacterAssembly(config, false);
+  const built = buildClothRig(config);
   try {
-    const coat = assembly.rig.root.getObjectByName('Top_OuterTorso');
+    const coat = built.rig.root.getObjectByName('Top_OuterTorso');
     assert.ok(coat instanceof THREE.SkinnedMesh);
     const material = Array.isArray(coat.material) ? coat.material[0] : coat.material;
     assert.equal(material.userData.clothLegCollision, true);
     assert.ok(coat.userData.secondaryFlex);
     assert.ok(coat.userData.secondaryRest);
   } finally {
-    assembly.dispose();
+    built.dispose();
   }
 });
 
@@ -95,11 +161,11 @@ test('cape is skinned, collides with the legs and bends from the shoulders', () 
   config.accessories.back = 'cape';
   config.rig.animation = 'run';
   config.rig.isPlaying = true;
-  const assembly = new ModularCharacterAssembly(config, false);
+  const built = buildClothRig(config);
   try {
-    const cape = assembly.rig.root.getObjectByName('Cape_Skinned');
+    const cape = built.rig.root.getObjectByName('Cape_Skinned');
     assert.ok(cape instanceof THREE.SkinnedMesh);
-    assert.equal(validateSkinAttributes(cape.geometry, assembly.rig.allBones.length).valid, true);
+    assert.equal(validateSkinAttributes(cape.geometry, built.rig.allBones.length).valid, true);
     assert.ok(cape.material.userData.clothLegCollision);
     assert.ok(cape.userData.secondaryFlex);
     const position = cape.geometry.attributes.position;
@@ -113,12 +179,12 @@ test('cape is skinned, collides with the legs and bends from the shoulders', () 
     const tip = new THREE.Vector3().fromBufferAttribute(position, tipIndex);
     const state = createMotionState();
     for (let i = 0; i < 30; i++) {
-      applySecondaryMotion(assembly.rig, config, assembly.metrics, state, i / 60, 1 / 60);
+      applySecondaryMotion(built.rig, config, built.metrics, state, i / 60, 1 / 60);
     }
     assert.ok(new THREE.Vector3().fromBufferAttribute(position, rootIndex).distanceTo(root) < 1e-5);
     assert.ok(new THREE.Vector3().fromBufferAttribute(position, tipIndex).distanceTo(tip) > 0.001);
   } finally {
-    assembly.dispose();
+    built.dispose();
   }
 });
 

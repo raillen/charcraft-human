@@ -41,7 +41,7 @@ test('applyColorPalette only touches color-bearing fields', () => {
 
 test('resolveShaderSelection keeps PS1 values when leaving retro shaders', () => {
   const base = structuredClone(DEFAULT_CHARACTER_CONFIG);
-  base.artStyle = 'highpoly';
+  base.artStyle = 'makehuman';
   base.shader = {
     ...base.shader,
     activeShader: 'retro_ps1',

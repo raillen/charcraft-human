@@ -16,7 +16,7 @@ export const ArtStyleSection: React.FC<ArtStyleSectionProps> = ({ value, onChang
       <ThumbnailGridField
         label="Direção artística e geometria"
         kind="artStyle"
-        columns={2}
+        columns={1}
         value={value}
         options={ART_STYLES.map((style) => ({
           id: style.id,
@@ -29,11 +29,6 @@ export const ArtStyleSection: React.FC<ArtStyleSectionProps> = ({ value, onChang
       <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
         {selected?.description}
       </p>
-      {!selected?.available && (
-        <p className="text-[10.5px] leading-relaxed text-[#B45309] dark:text-[#FBBF24]">
-          Voxel está temporariamente desativado na interface. O código, os presets e a exportação foram preservados.
-        </p>
-      )}
     </>
   );
 };

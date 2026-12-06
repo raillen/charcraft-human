@@ -77,7 +77,7 @@ export function createStylizedEyeGroup(params: {
         new THREE.Vector3(side * rx * 1.55, ry * 1.05, rz * 0.2),
       ];
       const lash = new THREE.Mesh(
-        createHairLockGeometry(lashPts, er * 0.13, er * 0.03, 'highpoly', 0.85, 0.55),
+        createHairLockGeometry(lashPts, er * 0.13, er * 0.03, 'makehuman', 0.85, 0.55),
         lashMat
       );
       lash.userData.noOutline = true;
@@ -199,7 +199,7 @@ export function createStylizedEyeGroup(params: {
   const lashThick = er * (feminineLashes || eyeStyle === 'anime' ? 0.165 : 0.13) *
     (0.45 + lashLength * 0.9);
   const upperLash = new THREE.Mesh(
-    createHairLockGeometry(lashArchPts, lashThick, lashThick * 0.35, 'highpoly', 0.72, 0.5),
+    createHairLockGeometry(lashArchPts, lashThick, lashThick * 0.35, 'makehuman', 0.72, 0.5),
     lashMat
   );
   upperLash.userData.noOutline = true;
@@ -213,7 +213,7 @@ export function createStylizedEyeGroup(params: {
       new THREE.Vector3(side * rx * 1.32, ry * (0.56 - clampedDrop * 0.1), rz * 0.24),
     ];
     const wing = new THREE.Mesh(
-      createHairLockGeometry(wingPts, er * 0.115, er * 0.025, 'highpoly', 0.65, 0.45),
+      createHairLockGeometry(wingPts, er * 0.115, er * 0.025, 'makehuman', 0.65, 0.45),
       lashMat
     );
     wing.userData.noOutline = true;

@@ -246,7 +246,7 @@ const CustomPresetList: React.FC<CustomPresetListProps> = ({ presets, onApply, o
               disabled={disabled}
               aria-disabled={disabled || undefined}
               onClick={() => onApply(preset)}
-              title={disabled ? 'Preset Voxel preservado, mas indisponível no momento' : preset.name}
+              title={disabled ? 'Estilo indisponível no momento' : preset.name}
               className={`flex-1 text-left text-[11px] font-medium truncate ${
                 disabled
                   ? 'text-[#94A3B8] dark:text-[#64748B] cursor-not-allowed'

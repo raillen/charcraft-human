@@ -24,6 +24,7 @@ export interface HairStyleContext {
   vol: number;
   len: number;
   cy: number;
+  cz: number;
   fit: HeadwearHairFit;
   hatScale: number;
   hairGroup: THREE.Group;

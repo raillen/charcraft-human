@@ -95,7 +95,7 @@ test('createLoftGeometry produces valid geometry and seamless normals along UV s
 test('createTorsoGeometry produces valid meshes for masculine, feminine, and neutral presets', () => {
   for (const gender of ['masculine', 'feminine', 'neutral'] as const) {
     const geo = createTorsoGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.25,
       height: 0.54,
       chestW: 0.19,
@@ -114,7 +114,7 @@ test('createTorsoGeometry produces valid meshes for masculine, feminine, and neu
 
 test('createLimbSegmentGeometry produces valid geometry with hemisphere caps', () => {
   const geo = createLimbSegmentGeometry({
-    style: 'highpoly',
+    style: 'makehuman',
     polyDensity: 1.25,
     length: 0.34,
     topRadius: 0.068,
@@ -128,7 +128,7 @@ test('createLimbSegmentGeometry produces valid geometry with hemisphere caps', (
 
 test('createSculptedHeadGeometry and createSculptedHairCapGeometry reconcile UV seam normals cleanly', () => {
   const headGeo = createSculptedHeadGeometry({
-    style: 'highpoly',
+    style: 'makehuman',
     polyDensity: 1.25,
     radius: 0.19,
     head: DEFAULT_CHARACTER_CONFIG.head,

@@ -1,6 +1,7 @@
 /**
- * F3.1 — real MakeHuman skinning weights (CC0 default_weights.mhw) aggregated
- * onto the canonical rig bone names, replacing proximity auto-skinning.
+ * Real MakeHuman skinning weights (CC0 default_weights.mhw) aggregated
+ * onto the canonical rig bone names, supporting both welded compact vertices
+ * and UV-split render vertices.
  */
 
 const FINGER_MH: Record<string, number> = { Thumb: 1, Index: 2, Middle: 3, Ring: 4, Pinky: 5 };
@@ -32,13 +33,14 @@ export function mhNamesFor(canonical: string): string[] {
   switch (canonical) {
     case 'Hips': return ['root', 'pelvis.L', 'pelvis.R'];
     case 'Spine': return ['spine05', 'spine04', 'spine03'];
-    case 'Chest': return ['spine01', 'spine02', 'breast.L', 'breast.R', 'levator05.L', 'levator05.R', 'levator06.L', 'levator06.R', 'special04'];
+    case 'Chest': return ['spine01', 'spine02', 'breast.L', 'breast.R', 'special04'];
     case 'Neck': return ['neck01', 'neck02', 'neck03'];
     case 'Head': return [
       'head', 'jaw', 'eye.L', 'eye.R', 'oculi01.L', 'oculi01.R',
       'orbicularis03.L', 'orbicularis03.R', 'orbicularis04.L', 'orbicularis04.R',
       'oris01', 'oris03.L', 'oris03.R', 'oris05', 'oris07.L', 'oris07.R',
       'risorius03.L', 'risorius03.R', 'special05.L', 'special05.R',
+      'levator05.L', 'levator05.R', 'levator06.L', 'levator06.R',
       'tongue00', 'tongue01', 'tongue02', 'tongue03', 'tongue04',
       'tongue05.L', 'tongue05.R', 'tongue06.L', 'tongue06.R', 'tongue07.L', 'tongue07.R',
     ];
@@ -53,41 +55,65 @@ export interface SkinAttributes {
 
 /**
  * Aggregates official weights onto canonical bones (top-4, normalized).
- * Returns null when weights are unavailable or any vertex ends up unweighted,
- * so the caller can fall back to proximity skinning.
+ * When `renderToCompact` is supplied, weights are solved on compact welded
+ * vertices and expanded 1:1 to UV-split render vertices so UV seams deform identically.
+ * Returns null when weights are unavailable or any vertex ends up unweighted.
  */
 export function buildRealSkinWeights(
   map: Int32Array,
-  vertexCount: number,
+  compactVertexCount: number,
   weights: Record<string, Array<[number, number]>>,
-  boneNames: string[]
+  boneNames: string[],
+  renderToCompact?: Int32Array
 ): SkinAttributes | null {
   const reverse = new Map<string, number>();
   boneNames.forEach((name, ci) => {
     for (const mh of mhNamesFor(name)) reverse.set(mh, ci);
   });
-  const acc: Array<Map<number, number>> = Array.from({ length: vertexCount }, () => new Map());
+  const acc: Array<Map<number, number>> = Array.from({ length: compactVertexCount }, () => new Map());
   for (const [mhBone, pairs] of Object.entries(weights)) {
     const ci = reverse.get(mhBone);
     if (ci === undefined) continue;
     for (const [gi, w] of pairs) {
       const li = map[gi];
-      if (li < 0 || li >= vertexCount) continue;
+      if (li < 0 || li >= compactVertexCount) continue;
       acc[li].set(ci, (acc[li].get(ci) ?? 0) + w);
     }
   }
-  const skinIndex = new Uint16Array(vertexCount * 4);
-  const skinWeight = new Float32Array(vertexCount * 4);
-  for (let v = 0; v < vertexCount; v++) {
+
+  const compactIdx = new Uint16Array(compactVertexCount * 4);
+  const compactWgt = new Float32Array(compactVertexCount * 4);
+  for (let v = 0; v < compactVertexCount; v++) {
     const entries = [...acc[v].entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (entries.length === 0) return null;
     let sum = 0;
     for (const [, w] of entries) sum += w;
     for (let k = 0; k < 4; k++) {
       const e = entries[k];
-      skinIndex[v * 4 + k] = e ? e[0] : entries[0][0];
-      skinWeight[v * 4 + k] = e && sum > 0 ? e[1] / sum : 0;
+      compactIdx[v * 4 + k] = e ? e[0] : entries[0][0];
+      compactWgt[v * 4 + k] = e && sum > 0 ? e[1] / sum : 0;
     }
+  }
+
+  if (!renderToCompact) {
+    return { skinIndex: compactIdx, skinWeight: compactWgt };
+  }
+
+  const renderCount = renderToCompact.length;
+  const skinIndex = new Uint16Array(renderCount * 4);
+  const skinWeight = new Float32Array(renderCount * 4);
+  for (let ri = 0; ri < renderCount; ri++) {
+    const ci = renderToCompact[ri];
+    const ro = ri * 4;
+    const co = ci * 4;
+    skinIndex[ro] = compactIdx[co];
+    skinIndex[ro + 1] = compactIdx[co + 1];
+    skinIndex[ro + 2] = compactIdx[co + 2];
+    skinIndex[ro + 3] = compactIdx[co + 3];
+    skinWeight[ro] = compactWgt[co];
+    skinWeight[ro + 1] = compactWgt[co + 1];
+    skinWeight[ro + 2] = compactWgt[co + 2];
+    skinWeight[ro + 3] = compactWgt[co + 3];
   }
   return { skinIndex, skinWeight };
 }

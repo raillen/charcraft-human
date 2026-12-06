@@ -67,7 +67,7 @@ test('sleeve end resolves lower for long sleeves and is absent for tank tops', (
 test('openFrontTorso removes the front-center shell of a jacket', () => {
   const makeTorso = () =>
     createTorsoGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1,
       height: METRICS.torsoHeight,
       chestW: METRICS.chestW,

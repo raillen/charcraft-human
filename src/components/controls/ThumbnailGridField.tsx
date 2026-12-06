@@ -6,7 +6,7 @@ interface ThumbnailGridFieldProps<T extends string> {
   kind: 'artStyle' | 'hair' | 'eye' | 'eyebrow' | 'mouth' | 'top' | 'bottom' | 'shoe' | 'pattern' | 'accessory';
   value: T;
   options: CatalogOption<T>[];
-  columns?: 2 | 3 | 4;
+  columns?: 1 | 2 | 3 | 4;
   accent?: string;
   onChange: (val: T) => void;
 }
@@ -20,7 +20,7 @@ export function ThumbnailGridField<T extends string>({
   accent,
   onChange,
 }: ThumbnailGridFieldProps<T>) {
-  const gridCols = columns === 2 ? 'grid-cols-2' : columns === 4 ? 'grid-cols-4' : 'grid-cols-3';
+  const gridCols = columns === 1 ? 'grid-cols-1' : columns === 2 ? 'grid-cols-2' : columns === 4 ? 'grid-cols-4' : 'grid-cols-3';
   return (
     <div className="space-y-1.5">
       <span className="block text-[11.5px] font-medium text-[#475569] dark:text-[#CBD5E1]">{label}</span>

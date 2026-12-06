@@ -18,17 +18,6 @@ interface ThumbnailIconProps {
 
 export const ThumbnailIcon: React.FC<ThumbnailIconProps> = ({ kind, id, accent = '#2563EB' }) => {
   if (kind === 'artStyle') {
-    if (id === 'voxel') {
-      return (
-        <svg viewBox="0 0 36 36" className="w-7 h-7" fill="none" aria-hidden="true">
-          <rect x="8" y="6" width="20" height="20" stroke="currentColor" strokeWidth="1.8" fill={accent} fillOpacity="0.16" />
-          <rect x="13" y="13" width="3" height="3" fill="currentColor" />
-          <rect x="20" y="13" width="3" height="3" fill="currentColor" />
-          <rect x="14" y="20" width="8" height="2" fill="currentColor" />
-          <rect x="10" y="26" width="16" height="6" stroke="currentColor" strokeWidth="1.6" />
-        </svg>
-      );
-    }
     return (
       <svg viewBox="0 0 36 36" className="w-7 h-7" fill="none" aria-hidden="true">
         <path d="M18 4C25 4 29 9 29 16C29 23 24 28 18 30C12 28 7 23 7 16C7 9 11 4 18 4Z" stroke="currentColor" strokeWidth="1.7" fill={accent} fillOpacity="0.16" />

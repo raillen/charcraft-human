@@ -16,6 +16,9 @@ import {
   computeFaceLandmarks,
   resolveFaceRenderPlan,
 } from './landmarks';
+import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+
+ensureMakeHumanTestProvider();
 
 function cloneConfig(): CharacterConfig {
   return JSON.parse(JSON.stringify(DEFAULT_CHARACTER_CONFIG));
@@ -24,7 +27,7 @@ function cloneConfig(): CharacterConfig {
 test('new head silhouettes and local controls move their corresponding landmarks', () => {
   const cfg = cloneConfig();
   const head = cfg.head;
-  const params = { style: 'highpoly' as const, radius: 0.2, head, gender: cfg.body.gender, eyes: cfg.eyes };
+  const params = { style: 'makehuman' as const, radius: 0.2, head, gender: cfg.body.gender, eyes: cfg.eyes };
   const at = (x: number, y: number, z: number) => {
     const d = new THREE.Vector3(x, y, z).normalize();
     return deformHeadPoint(d.x, d.y, d.z, params);
@@ -84,7 +87,7 @@ test('sampleHeadSurface produces finite outward anchors on every headShape and e
         cfg.head.cheekFullness = headShape === 'round' ? 1.0 : 0.2;
 
         const params = {
-          style: 'highpoly' as const,
+          style: 'makehuman' as const,
           radius: 0.2,
           head: cfg.head,
           gender: cfg.body.gender,
@@ -112,7 +115,7 @@ test('createSculptedHeadGeometry matches deformHeadPoint and has zero UV seam wr
   const cfg = cloneConfig();
   const radius = 0.21;
   const geo = createSculptedHeadGeometry({
-    style: 'highpoly',
+    style: 'makehuman',
     polyDensity: 1.0,
     radius,
     head: cfg.head,
@@ -171,26 +174,11 @@ test('createSculptedHeadGeometry matches deformHeadPoint and has zero UV seam wr
   assert.ok(Math.abs(lm.leftMouthCorner.position.x + lm.rightMouthCorner.position.x) < 1e-5);
 });
 
-test('computeFaceLandmarks works cleanly in voxel mode and respects box bounds', () => {
-  const cfg = cloneConfig();
-  cfg.artStyle = 'voxel';
-  const radius = 0.22;
-  const lm = computeFaceLandmarks(cfg, radius);
-
-  const expectedFrontZ = radius * 0.99;
-  const expectedSideX = radius * 1.01 * cfg.head.faceWidth;
-  assert.ok(Math.abs(lm.leftEye.position.z - expectedFrontZ) < 1e-4);
-  assert.ok(Math.abs(lm.noseTip.position.z - expectedFrontZ) < 1e-4);
-  assert.ok(Math.abs(lm.leftEar.position.x - expectedSideX) < 1e-4);
-  assert.ok(Math.abs(lm.rightEar.position.x + expectedSideX) < 1e-4);
-  assert.deepEqual(lm.noseTip.normal.toArray(), [0, 0, 1]);
-});
-
-test('resolveFaceRenderPlan strictly prevents feature duplication across all techniques and styles', () => {
+test('resolveFaceRenderPlan strictly prevents feature duplication across all techniques', () => {
   const techniques: FaceTechnique[] = ['auto', 'texture', 'decal', 'geometry', 'hybrid'];
   const eyeStyles: EyeStyle[] = ['expressive', 'minimal', 'large_cartoon', 'anime', 'pixel', 'half_closed', 'button', 'determined'];
 
-  for (const artStyle of ['highpoly', 'voxel'] as const) {
+  for (const artStyle of ['makehuman'] as const) {
     for (const technique of techniques) {
       for (const eyeStyle of eyeStyles) {
         const cfg = cloneConfig();
@@ -237,7 +225,7 @@ test('computeExpressionRigState coordinates brows, eyelids, and mouth across all
   assert.ok(states.get('playful')!.upperLidDropR > states.get('playful')!.upperLidDropL);
 });
 
-test('ModularCharacterAssembly builds cleanly across head shapes, face techniques, eyewear, and voxel', () => {
+test('ModularCharacterAssembly builds cleanly across head shapes and face techniques', () => {
   const shapes = HEAD_SHAPES.map(({ id }) => id);
   const techniques: FaceTechnique[] = ['auto', 'texture', 'hybrid', 'geometry'];
 
@@ -274,7 +262,7 @@ test('ModularCharacterAssembly builds cleanly across head shapes, face technique
   // Verify deformHeadPoint matches direct evaluation cleanly
   const cfg = cloneConfig();
   const p = deformHeadPoint(0, 0, 1, {
-    style: 'highpoly',
+    style: 'makehuman',
     radius: 0.2,
     head: cfg.head,
     gender: cfg.body.gender,

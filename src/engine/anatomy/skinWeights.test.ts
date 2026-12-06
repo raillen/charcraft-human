@@ -73,7 +73,7 @@ test('createContinuousArmGeometry & createContinuousLegGeometry produce valid sk
 
   for (const side of [-1, 1] as const) {
     const bareArm = createContinuousArmGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.25,
       side,
       shoulderX: m.shoulderX,
@@ -88,7 +88,7 @@ test('createContinuousArmGeometry & createContinuousLegGeometry produce valid sk
     assert.equal(armCheck.valid, true, armCheck.reason);
 
     const sleeveArm = createContinuousArmGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.25,
       side,
       shoulderX: m.shoulderX,
@@ -106,7 +106,7 @@ test('createContinuousArmGeometry & createContinuousLegGeometry produce valid sk
     assert.equal(sleeveCheck.valid, true, sleeveCheck.reason);
 
     const bareLeg = createContinuousLegGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.25,
       side,
       hipOffsetX: m.hipOffsetX,
@@ -120,7 +120,7 @@ test('createContinuousArmGeometry & createContinuousLegGeometry produce valid sk
     assert.equal(legCheck.valid, true, legCheck.reason);
 
     const trouserLeg = createContinuousLegGeometry({
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.25,
       side,
       hipOffsetX: m.hipOffsetX,
@@ -146,7 +146,7 @@ test('SkinnedMesh bends smoothly on elbow/knee flexion and exports cleanly via p
   resetRigToRestPose(rig, m);
 
   const armGeo = createContinuousArmGeometry({
-    style: 'highpoly',
+    style: 'makehuman',
     polyDensity: 1.0,
     side: 1,
     shoulderX: m.shoulderX,

@@ -7,6 +7,10 @@ import { randomizeCharacter } from '../../core/prng';
 import { CharacterConfig, HairStyleId } from '../../types/character';
 import { ModularCharacterAssembly } from '../characterBuilder';
 import { HeadSurfaceParams, sampleHeadSurface } from '../anatomy/faceSurface';
+import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+import { getBakedBody } from '../styles/makehuman/morph';
+
+ensureMakeHumanTestProvider();
 
 const LONG_STYLES: HairStyleId[] = [
   'long_straight',
@@ -25,23 +29,36 @@ function assertHairClearance(config: CharacterConfig, label: string): void {
     assert.ok(hair, `${label}: missing Hair group`);
     const metrics = assembly.metrics;
     const landmarks = assembly.faceLandmarks;
+    const baked = config.artStyle === 'makehuman'
+      ? getBakedBody(config, metrics.totalHeight)
+      : null;
+    const cran = baked?.cranium;
+    const cranRadius = cran
+      ? (cran.radii[0] + cran.radii[1] + cran.radii[2]) / 3
+      : metrics.headRadius;
     const surfaceParams: HeadSurfaceParams = {
       style: config.artStyle,
-      radius: metrics.headRadius,
+      radius: cranRadius,
       head: config.head,
       gender: config.body.gender,
       eyes: config.eyes,
+      craniumFit: cran,
     };
-    const center = new THREE.Vector3(0, resolveHeadCenterY(config.head, metrics.headRadius), 0);
+    const center = cran
+      ? new THREE.Vector3(cran.center[0], cran.center[1], cran.center[2])
+      : new THREE.Vector3(0, resolveHeadCenterY(config.head, metrics.headRadius), 0);
     const headBoneY = metrics.hipY + metrics.torsoHeight + metrics.neckHeight;
     const shoulderY = metrics.shoulderY - headBoneY;
-    const browClearY = Math.max(landmarks.leftBrow.position.y, landmarks.rightBrow.position.y) - headBoneY + metrics.headRadius * 0.05;
-    const mouthY = landmarks.mouthCenter.position.y - headBoneY;
+    const rawBrowY = Math.max(landmarks.leftBrow.position.y, landmarks.rightBrow.position.y);
+    const browLocalY = rawBrowY > headBoneY * 0.6 ? rawBrowY - headBoneY : rawBrowY;
+    const rawMouthY = landmarks.mouthCenter.position.y;
+    const mouthY = rawMouthY > headBoneY * 0.6 ? rawMouthY - headBoneY : rawMouthY;
+    const browClearY = browLocalY + surfaceParams.radius * 0.05;
     const eyeHalfWidth = Math.max(Math.abs(landmarks.leftEye.position.x), Math.abs(landmarks.rightEye.position.x)) * 1.08;
     const shoulderRadius = metrics.armRadius * 1.28 + 0.008;
     const chestClearX = metrics.chestW + 0.025 + config.top.fit * 0.016;
     const chestClearZ = metrics.torsoDepth + 0.03 + config.top.fit * 0.016;
-    const skullClearance = metrics.headRadius * 0.045;
+    const skullClearance = surfaceParams.radius * 0.045;
     const vertex = new THREE.Vector3();
     const direction = new THREE.Vector3();
     hair.updateMatrixWorld(true);

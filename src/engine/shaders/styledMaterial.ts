@@ -40,9 +40,18 @@ export function createStyledMaterial(
 
   // Standard PBR, Flat Shading, or Wireframe use Three's PBR pipeline
   if (active === 'standard' || active === 'flat' || active === 'wireframe') {
-    const mat = new THREE.MeshStandardMaterial({
+    const usePhysical =
+      active === 'standard' &&
+      (spec.roughnessMap !== undefined ||
+        spec.sheen !== undefined ||
+        spec.clearcoat !== undefined ||
+        spec.specularIntensity !== undefined ||
+        spec.ior !== undefined);
+
+    const commonParams: THREE.MeshStandardMaterialParameters = {
       color: spec.map ? new THREE.Color('#ffffff') : new THREE.Color(spec.color),
       map: spec.map ?? null,
+      roughnessMap: spec.roughnessMap ?? null,
       bumpMap: spec.bumpMap ?? null,
       bumpScale: spec.bumpScale ?? 0.015,
       roughness: spec.roughness ?? 0.66,
@@ -54,7 +63,21 @@ export function createStyledMaterial(
       vertexColors: Boolean(spec.vertexColors),
       alphaTest: spec.alphaTest ?? 0,
       wireframe,
-    });
+    };
+
+    const mat = usePhysical
+      ? new THREE.MeshPhysicalMaterial({
+          ...commonParams,
+          sheen: spec.sheen ?? 0,
+          sheenColor: new THREE.Color(spec.sheenColor ?? '#ffffff'),
+          sheenRoughness: spec.sheenRoughness ?? 0.6,
+          clearcoat: spec.clearcoat ?? 0,
+          clearcoatRoughness: spec.clearcoatRoughness ?? 0.1,
+          specularIntensity: spec.specularIntensity ?? 0.5,
+          ior: spec.ior ?? 1.5,
+        })
+      : new THREE.MeshStandardMaterial(commonParams);
+
     mat.userData.spec = spec;
     return mat;
   }

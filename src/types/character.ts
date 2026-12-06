@@ -8,7 +8,7 @@ export type AssetCategoryId =
   | 'weapon'
   | 'prop';
 
-export type ArtStyleId = 'highpoly' | 'voxel' | 'makehuman';
+export type ArtStyleId = 'makehuman';
 
 export type GenderPresentation = 'feminine' | 'neutral' | 'masculine';
 export type AgeGroup = 'child' | 'teen' | 'adult' | 'elder';
@@ -164,19 +164,32 @@ export interface CustomJointOverrides {
   shinR: JointRotation;
 }
 
+export type BasewearId = 'none' | 'athletic' | 'shorts';
+
 export interface BodyParams {
   gender: GenderPresentation;
   age: AgeGroup;
   height: number; // 0.72 - 1.25
   weight: number; // 0.7 - 1.35
   musculature: number; // 0 - 1
+  muscleDefinition: number; // 0 - 1 (anatomical groove & ridge definition)
   bodyFat: number; // 0 - 1 (lean to plus-size: belly/softness)
-  build: number; // 0 - 1 (slim to sturdy)
+  build: number; // 0 - 1 (slim to sturdy skeletal frame)
   headRatio: number; // 0.75 - 1.45
+  torsoLength: number; // 0.82 - 1.2
   armLength: number; // 0.8 - 1.2
   legLength: number; // 0.8 - 1.25
   shoulderWidth: number; // 0.75 - 1.35
+  shoulderSlope: number; // 0 - 1 (0 = square, 0.5 = neutral, 1 = sloped)
+  chestDepth: number; // 0.75 - 1.35
+  bustVolume: number; // 0 - 1 (pectoral / breast projection)
+  waistWidth: number; // 0.72 - 1.35
+  abdomenVolume: number; // 0 - 1 (belly projection)
   hipWidth: number; // 0.75 - 1.35
+  gluteVolume: number; // 0 - 1 (gluteal projection)
+  thighThickness: number; // 0.75 - 1.35
+  calfThickness: number; // 0.75 - 1.35
+  armThickness: number; // 0.75 - 1.35
   neckLength: number;
   neckWidth: number;
   neckDefinition: number;
@@ -188,6 +201,9 @@ export interface BodyParams {
   torsoShape: TorsoShape;
   posture: PostureType;
   skinColor: string;
+  basewear: BasewearId;
+  basewearColor: string;
+  basewearTrimColor: string;
 }
 
 export interface HeadParams {

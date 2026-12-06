@@ -30,12 +30,17 @@ export function applyHairClearance(hairGroup: THREE.Group, params: HairClearance
   const { metrics, landmarks, surfaceParams, topFit, back, headwear } = params;
   const hatFit = getHeadwearHairFit((headwear ?? 'none') as Parameters<typeof getHeadwearHairFit>[0]);
   const coverEl = hatFit.coverElevation;
-  const centerY = resolveHeadCenterY(surfaceParams.head, surfaceParams.radius);
-  const center = new THREE.Vector3(0, centerY, 0);
+  const cFit = surfaceParams.craniumFit;
+  const centerY = cFit ? cFit.center[1] : resolveHeadCenterY(surfaceParams.head, surfaceParams.radius);
+  const center = new THREE.Vector3(cFit ? cFit.center[0] : 0, centerY, cFit ? cFit.center[2] : 0);
   const headBoneY = metrics.hipY + metrics.torsoHeight + metrics.neckHeight;
   const shoulderY = metrics.shoulderY - headBoneY;
-  const browClearY = Math.max(landmarks.leftBrow.position.y, landmarks.rightBrow.position.y) - headBoneY + surfaceParams.radius * 0.05;
-  const mouthY = landmarks.mouthCenter.position.y - headBoneY;
+  // FaceLandmarks are already in rig.head local space; guard against both local and legacy world-Y
+  const rawBrowY = Math.max(landmarks.leftBrow.position.y, landmarks.rightBrow.position.y);
+  const browLocalY = rawBrowY > headBoneY * 0.6 ? rawBrowY - headBoneY : rawBrowY;
+  const rawMouthY = landmarks.mouthCenter.position.y;
+  const mouthY = rawMouthY > headBoneY * 0.6 ? rawMouthY - headBoneY : rawMouthY;
+  const browClearY = browLocalY + surfaceParams.radius * 0.05;
   const eyeHalfWidth = Math.max(Math.abs(landmarks.leftEye.position.x), Math.abs(landmarks.rightEye.position.x)) * 1.08;
   const chestClearX = metrics.chestW + 0.025 + topFit * 0.016;
   const chestClearZ = metrics.torsoDepth + 0.03 + topFit * 0.016;
@@ -89,17 +94,6 @@ export function applyHairClearance(hairGroup: THREE.Group, params: HairClearance
           }
         }
 
-        // Keep long fibers out of the eye/mouth window. Bangs are already
-        // constrained above the brow by their own builder.
-        if (
-          vertex.y > mouthY &&
-          vertex.y < browClearY &&
-          Math.abs(vertex.x) < eyeHalfWidth &&
-          vertex.z > surfaceParams.radius * 0.35
-        ) {
-          vertex.y = browClearY;
-        }
-
         if (
           vertex.y < shoulderY &&
           Math.abs(vertex.x) < chestClearX &&
@@ -134,6 +128,17 @@ export function applyHairClearance(hairGroup: THREE.Group, params: HairClearance
           if (underHatAboveBrim || distance < surfaceDistance + clearance) {
             vertex.copy(center).addScaledVector(direction, surfaceDistance + clearance);
           }
+        }
+
+        // Keep long fibers out of the eye/mouth window. Bangs are already
+        // constrained above the brow by their own builder.
+        if (
+          vertex.y > mouthY &&
+          vertex.y < browClearY &&
+          Math.abs(vertex.x) < eyeHalfWidth &&
+          vertex.z > surfaceParams.radius * 0.35
+        ) {
+          vertex.y = browClearY;
         }
       }
 

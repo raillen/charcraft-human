@@ -32,7 +32,7 @@ export function createLocalMouthGeometry(params: {
   ];
   const lipThickness = width * (0.05 + lipFullness * 0.085 + (fullLips ? 0.015 : 0));
   const upperLip = new THREE.Mesh(
-    createHairLockGeometry(upperPts, lipThickness, lipThickness * 0.45, 'highpoly', 0.9, 0.55),
+    createHairLockGeometry(upperPts, lipThickness, lipThickness * 0.45, 'makehuman', 0.9, 0.55),
     lipMat
   );
   upperLip.userData.noOutline = true;
@@ -48,7 +48,7 @@ export function createLocalMouthGeometry(params: {
     new THREE.Vector3(hw * 0.92, cornerY - width * 0.015, zCurve),
   ];
   const lowerLip = new THREE.Mesh(
-    createHairLockGeometry(lowerPts, lipThickness * 1.05, lipThickness * 0.45, 'highpoly', 0.9, 0.55),
+    createHairLockGeometry(lowerPts, lipThickness * 1.05, lipThickness * 0.45, 'makehuman', 0.9, 0.55),
     lipMat
   );
   lowerLip.userData.noOutline = true;

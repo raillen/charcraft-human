@@ -18,6 +18,9 @@ import {
   getHeadwearHairFit,
 } from './scalp';
 import { createParallelTransportHairLockGeometry } from './hairLocks';
+import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+
+ensureMakeHumanTestProvider();
 
 function assertFiniteGeometry(geo: THREE.BufferGeometry, label: string): void {
   const pos = geo.attributes.position;
@@ -46,7 +49,7 @@ test('createConformingHairCapGeometry conforms cleanly across all 6 head shapes 
   const shapes: HeadShape[] = ['oval', 'round', 'square', 'diamond', 'heart', 'blocky'];
   for (const headShape of shapes) {
     const surfaceParams: HeadSurfaceParams = {
-      style: 'highpoly',
+      style: 'makehuman',
       radius: 0.19,
       gender: 'neutral',
       head: { ...DEFAULT_CHARACTER_CONFIG.head, headShape, faceWidth: 1.05 },
@@ -70,7 +73,7 @@ test('createConformingHairCapGeometry conforms cleanly across all 6 head shapes 
 
 test('createCohesiveAfroGeometry builds a single cohesive deterministic mesh clearing the eye/face zone', () => {
   const surfaceParams: HeadSurfaceParams = {
-    style: 'highpoly',
+    style: 'makehuman',
     radius: 0.19,
     gender: 'feminine',
     head: { ...DEFAULT_CHARACTER_CONFIG.head, headShape: 'round' },
@@ -173,7 +176,7 @@ test('createParallelTransportHairLockGeometry produces twist-free finite meshes 
       points: p.pts,
       baseWidth: 0.04,
       tipWidth: 0.008,
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1.0,
       initialNormal: p.initN,
       hairTexture: 'straight',
@@ -217,7 +220,7 @@ test('wave and curl controls create real low-poly fiber deformation', () => {
       points,
       baseWidth: 0.04,
       tipWidth: 0.008,
-      style: 'highpoly',
+      style: 'makehuman',
       polyDensity: 1,
       hairTexture: texture,
       curlAmount,
@@ -247,7 +250,7 @@ test('wave and curl controls create real low-poly fiber deformation', () => {
   }
 });
 
-test('all hairstyles, bangs, and headwear combinations build cleanly and deterministically in HQ and Voxel', () => {
+test('all hairstyles, bangs, and headwear combinations build cleanly and deterministically', () => {
   const styles: HairStyleId[] = [
     'bald',
     'short_crop',
@@ -355,19 +358,6 @@ test('all hairstyles, bangs, and headwear combinations build cleanly and determi
     afroExtraMeshes > 0 && afroExtraMeshes <= 10,
     `Expected cohesive afro to add <= 10 meshes (1 volume + short accent wisps), got ${afroExtraMeshes}`
   );
-
-  // Voxel parity check across flagship hairstyles + headwear
-  for (const hs of ['short_crop', 'mohawk', 'curly_afro', 'bob', 'braids'] as HairStyleId[]) {
-    const vCfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
-    vCfg.artStyle = 'voxel';
-    vCfg.hair.style = hs;
-    vCfg.hair.bangs = 'spiky';
-    vCfg.accessories.headwear = hs === 'short_crop' ? 'cap' : 'none';
-    assembly.syncConfig(vCfg, false);
-    const vStats = countTreeStats(assembly.rig.root);
-    assert.ok(vStats.triangles > 0 && vStats.triangles < 5000, `Voxel ${hs}: unexpected polycount ${vStats.triangles}`);
-  }
-
 });
 
 test('strand density changes layered fiber density without changing the hairstyle', () => {
@@ -427,7 +417,7 @@ test('headwear fit envelope keeps crowns above voluminous hair', () => {
   cfgAfroCrown.hair.style = 'curly_afro';
   cfgAfroCrown.accessories.headwear = 'crown';
   const surf: HeadSurfaceParams = {
-    style: 'highpoly',
+    style: 'makehuman',
     radius: 0.19,
     head: cfgAfroCrown.head,
     gender: cfgAfroCrown.body.gender,

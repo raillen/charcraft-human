@@ -5,7 +5,7 @@ import { CharacterConfig } from '../../types/character';
 import { computeBodyLandmarks, computeBodyMetrics } from './bodyMetrics';
 import { createHumanoidRig, resetRigToRestPose } from '../rigSystem';
 
-function makeConfig(overrides: Partial<CharacterConfig['body']> = {}, artStyle: CharacterConfig['artStyle'] = 'highpoly'): CharacterConfig {
+function makeConfig(overrides: Partial<CharacterConfig['body']> = {}, artStyle: CharacterConfig['artStyle'] = 'makehuman'): CharacterConfig {
   return {
     ...DEFAULT_CHARACTER_CONFIG,
     artStyle,
@@ -66,23 +66,20 @@ test('computeBodyMetrics preserves positive, finite, correlated anatomical bound
       }),
     },
     {
-      label: 'elder_compact_voxel',
-      cfg: makeConfig(
-        {
-          age: 'elder',
-          gender: 'neutral',
-          height: 0.92,
-          weight: 1.15,
-          torsoShape: 'compact',
-        },
-        'voxel'
-      ),
+      label: 'elder_compact',
+      cfg: makeConfig({
+        age: 'elder',
+        gender: 'neutral',
+        height: 0.92,
+        weight: 1.15,
+        torsoShape: 'compact',
+      }),
     },
   ];
 
   for (const { label, cfg } of cases) {
     const m = computeBodyMetrics(cfg);
-    assert.equal(m.voxel, cfg.artStyle === 'voxel');
+    assert.equal(m.voxel, false);
     for (const [k, v] of Object.entries(m)) {
       if (typeof v === 'boolean') continue;
       assert.ok(Number.isFinite(v) && v > 0, `${label}: ${k} must be positive & finite (got ${v})`);
@@ -94,13 +91,11 @@ test('computeBodyMetrics preserves positive, finite, correlated anatomical bound
     assert.ok(m.hipW >= m.waistW * 1.039, `${label}: hipW (${m.hipW}) narrower than waistW (${m.waistW})`);
     assert.ok(m.neckRadius <= m.chestW * 0.441 && m.neckRadius >= m.chestW * 0.219, `${label}: neckRadius out of correlated bounds`);
 
-    // Non-overlapping thighs in HQ mode
-    if (cfg.artStyle !== 'voxel') {
-      assert.ok(
-        m.hipOffsetX >= m.legRadius * 1.129,
-        `${label}: hipOffsetX (${m.hipOffsetX}) too close to legRadius (${m.legRadius}) causing thigh interpenetration`
-      );
-    }
+    // Non-overlapping thighs
+    assert.ok(
+      m.hipOffsetX >= m.legRadius * 1.129,
+      `${label}: hipOffsetX (${m.hipOffsetX}) too close to legRadius (${m.legRadius}) causing thigh interpenetration`
+    );
 
     // Total height ordering
     assert.ok(m.totalHeight > m.hipY + m.torsoHeight + m.neckHeight, `${label}: totalHeight inconsistent`);

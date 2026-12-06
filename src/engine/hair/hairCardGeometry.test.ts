@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { DEFAULT_CHARACTER_CONFIG } from '../../core/catalog';
 import { ModularCharacterAssembly } from '../characterBuilder';
 import { createHairCardGeometry } from './hairCardGeometry';
+import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+
+ensureMakeHumanTestProvider();
 
 function assertFinite(geometry: THREE.BufferGeometry, label: string): void {
   const positions = geometry.attributes.position;

@@ -29,7 +29,7 @@ export function addCropSidePartUndercut(ctx: HairStyleContext): void {
       const tipZ = THREE.MathUtils.clamp(zN - 0.06, -0.82, 0.62);
       const tipYN = Math.sqrt(Math.max(0.08, 1.0 - tipX * tipX - tipZ * tipZ)) * 0.62;
       const pTip = skullPt(tipX, tipYN, tipZ, r * (0.055 + 0.04 * vol) * hatScale);
-      const outN = pMid.clone().sub(new THREE.Vector3(0, cy, 0)).normalize();
+      const outN = pMid.clone().sub(new THREE.Vector3(0, cy, ctx.cz)).normalize();
       const grad = resolveLockGradient(primary, secondary, hl, 0.2);
       const lock = new THREE.Mesh(
         createParallelTransportHairLockGeometry({
@@ -67,7 +67,7 @@ export function addCropSidePartUndercut(ctx: HairStyleContext): void {
     const tipYN = Math.sqrt(Math.max(0.08, 1.0 - tipX * tipX - tipZ * tipZ)) * 0.62;
     const pTip = skullPt(tipX, tipYN, tipZ, r * (0.076 + 0.04 * vol) * hatScale);
 
-    const outN = pMid.clone().sub(new THREE.Vector3(0, cy, 0)).normalize();
+    const outN = pMid.clone().sub(new THREE.Vector3(0, cy, ctx.cz)).normalize();
     const isAccent = i === 1 || (hs === 'undercut' && i === 2);
     const grad = resolveLockGradient(primary, secondary, hl, isAccent ? 0.5 : 0.16);
 

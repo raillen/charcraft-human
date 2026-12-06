@@ -25,9 +25,9 @@ test('new characters default to a playing idle animation', () => {
   assert.equal(merged.rig.isPlaying, true);
 });
 
-test('Voxel remains importable even while disabled in the interface', () => {
-  const merged = mergeCharacterConfig({ artStyle: 'voxel' });
-  assert.equal(merged.artStyle, 'voxel');
+test('legacy highpoly and voxel payloads migrate cleanly to makehuman', () => {
+  assert.equal(mergeCharacterConfig({ artStyle: 'voxel' }).artStyle, 'makehuman');
+  assert.equal(mergeCharacterConfig({ artStyle: 'highpoly' }).artStyle, 'makehuman');
 });
 
 test('legacy hair textures receive matching wave/curl defaults', () => {
@@ -48,10 +48,9 @@ test('mergeCharacterConfig survives corrupt values and clamps NaN', () => {
   assert.deepEqual(merged.rig.customJoints, DEFAULT_CHARACTER_CONFIG.rig.customJoints);
 });
 
-test('legacy retro art style migrates to the PS1 shader', () => {
+test('legacy retro art style migrates safely to makehuman', () => {
   const merged = mergeCharacterConfig({ artStyle: 'retro' });
-  assert.equal(merged.artStyle, 'highpoly');
-  assert.equal(merged.shader.activeShader, 'retro_ps1');
+  assert.equal(merged.artStyle, 'makehuman');
 });
 
 test('parseCharacterConfig rejects payloads without any character section', () => {

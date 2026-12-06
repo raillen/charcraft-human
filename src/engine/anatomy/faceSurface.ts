@@ -17,6 +17,11 @@ export interface HeadSurfaceParams {
     EyesAndExpressionParams,
     'eyeSpacing' | 'eyeHeight' | 'eyeScale' | 'mouthHeight' | 'mouthScale' | 'mouthWidth' | 'lipFullness'
   >;
+  /** Exact skull cranium fit (center & half-extents in rig.head local space) for MakeHuman hair. */
+  craniumFit?: {
+    center: [number, number, number];
+    radii: [number, number, number];
+  };
 }
 
 export interface SurfaceAnchor {
@@ -113,7 +118,20 @@ export function deformHeadPoint(
   params: HeadSurfaceParams,
   target = new THREE.Vector3()
 ): THREE.Vector3 {
-  const { radius, head, gender, eyes } = params;
+  const { radius, head, gender, eyes, craniumFit } = params;
+  if (craniumFit) {
+    const [cx, cy, cz] = craniumFit.center;
+    const [rx, ry, rz] = craniumFit.radii;
+    // Smooth nape taper at back lower occiput + gentle brow prominence in front
+    const backTaper = ny < 0 && nz < 0 ? 1 - Math.abs(ny) * Math.abs(nz) * 0.06 : 1;
+    const browPad = nz > 0.4 && ny > -0.15 && ny < 0.35 ? 1.015 : 1;
+    target.set(
+      cx + nx * rx,
+      cy + ny * ry,
+      cz + nz * rz * backTaper * browPad
+    );
+    return target;
+  }
   const isFem = gender === 'feminine';
   const isMasc = gender === 'masculine';
   const profile = getHeadProfile(head.headShape);

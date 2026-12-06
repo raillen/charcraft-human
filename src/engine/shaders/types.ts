@@ -3,10 +3,18 @@ import * as THREE from 'three';
 export interface MaterialSpec {
   color: string;
   map?: THREE.Texture | null;
+  roughnessMap?: THREE.Texture | null;
   bumpMap?: THREE.Texture | null;
   bumpScale?: number;
   roughness?: number;
   metalness?: number;
+  sheen?: number;
+  sheenColor?: string;
+  sheenRoughness?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  specularIntensity?: number;
+  ior?: number;
   transparent?: boolean;
   opacity?: number;
   side?: THREE.Side;

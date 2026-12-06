@@ -310,7 +310,8 @@ function evaluateRequestedPose(
 ): void {
   resetBoneRotations(rig);
   const restHips = rig.restPositions.get(rig.hips);
-  rig.hips.position.set(restHips?.x ?? 0, metrics.hipY, restHips?.z ?? 0);
+  const baseHipY = restHips?.y ?? metrics.hipY;
+  rig.hips.position.set(restHips?.x ?? 0, baseHipY, restHips?.z ?? 0);
 
   if (isPlaying && animation !== 'none') {
     applyPostureOffset(rig, posture);
@@ -319,7 +320,7 @@ function evaluateRequestedPose(
     if (animation === 'idle') {
       const breath = Math.sin(t * 2.2);
       const sway = Math.sin(t * 1.1);
-      rig.hips.position.y = metrics.hipY + breath * 0.012;
+      rig.hips.position.y = baseHipY + breath * 0.012;
       rig.hips.rotation.y = sway * 0.04;
       rig.spine.rotation.x += breath * 0.025;
       rig.head.rotation.y = Math.sin(t * 0.75) * 0.09;
@@ -340,7 +341,7 @@ function evaluateRequestedPose(
       const c = Math.cos(w);
       const bounce = Math.abs(Math.sin(w)) * 0.038;
 
-      rig.hips.position.y = metrics.hipY - 0.015 + bounce;
+      rig.hips.position.y = baseHipY - 0.015 + bounce;
       rig.hips.rotation.y = s * 0.14;
       rig.hips.rotation.z = c * 0.04;
       rig.spine.rotation.y = -s * 0.12;
@@ -368,7 +369,7 @@ function evaluateRequestedPose(
       const c = Math.cos(w);
       const bounce = Math.abs(Math.sin(w)) * 0.07;
 
-      rig.hips.position.y = metrics.hipY - 0.03 + bounce;
+      rig.hips.position.y = baseHipY - 0.03 + bounce;
       rig.hips.rotation.y = s * 0.22;
       rig.spine.rotation.x += 0.22;
       rig.spine.rotation.y = -s * 0.24;
@@ -387,7 +388,7 @@ function evaluateRequestedPose(
       rig.forearmR.rotation.x = -1.15;
     } else if (animation === 'wave') {
       const w = Math.sin(t * 7.5);
-      rig.hips.position.y = metrics.hipY + Math.sin(t * 2.5) * 0.015;
+      rig.hips.position.y = baseHipY + Math.sin(t * 2.5) * 0.015;
       rig.spine.rotation.z = -0.06;
       rig.head.rotation.z = 0.08;
       rig.head.rotation.y = -0.08;
@@ -402,7 +403,7 @@ function evaluateRequestedPose(
     } else if (animation === 'jump') {
       const phase = (t * 2.2) % (Math.PI * 2);
       const air = Math.max(0, Math.sin(phase));
-      rig.hips.position.y = metrics.hipY + air * 0.26 - (1 - air) * 0.04;
+      rig.hips.position.y = baseHipY + air * 0.26 - (1 - air) * 0.04;
       rig.spine.rotation.x += (1 - air) * 0.12 - air * 0.06;
       rig.upperArmL.rotation.z = 0.2 + air * 1.5;
       rig.upperArmR.rotation.z = -0.2 - air * 1.5;

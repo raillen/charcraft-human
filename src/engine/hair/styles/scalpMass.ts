@@ -173,7 +173,7 @@ function addAfroCrownCards(ctx: HairStyleContext): void {
   const outerGeos: THREE.BufferGeometry[] = [];
   const density = THREE.MathUtils.clamp(config.hair.strandDensity, 0.8, 1.4);
   const shellRadius = r * (1.09 + vol * 0.11) * fit.afroScale;
-  const center = new THREE.Vector3(0, ctx.cy + r * 0.02 * fit.afroScale, -r * 0.01);
+  const center = new THREE.Vector3(0, ctx.cy + r * 0.02 * fit.afroScale, ctx.cz - r * 0.01);
   const coverSy = fit.coverElevation !== null ? Math.sin(fit.coverElevation + 0.03) : 2.0;
 
   const layers = [
