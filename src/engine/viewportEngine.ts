@@ -461,7 +461,8 @@ export class StudioViewportEngine {
 
   public focusOn(
     part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL',
-    distance = 0.6
+    distance = 0.6,
+    fromBack = false
   ): void {
     const rig = this.character.rig;
     const bone =
@@ -475,7 +476,8 @@ export class StudioViewportEngine {
     const p = new THREE.Vector3();
     bone.getWorldPosition(p);
     this.controls.target.copy(p);
-    this.activeCamera.position.set(p.x + distance * 0.5, p.y + distance * 0.2, p.z + distance);
+    const dz = fromBack ? -distance : distance;
+    this.activeCamera.position.set(p.x + distance * 0.5, p.y + distance * 0.2, p.z + dz);
     this.controls.update();
     this.camTransitionActive = false;
     this.renderer.render(this.scene, this.activeCamera);

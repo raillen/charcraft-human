@@ -13,6 +13,26 @@ const WHITE_PIXEL_TEX = (() => {
   return tex;
 })();
 
+/**
+ * Alpha-to-coverage makes three.js drop its OPAQUE define, so alpha-tested
+ * cards (hair, lashes, lace) write their fractional texture alpha into the
+ * framebuffer. Our canvas is created with `alpha: true`, so those texels let the
+ * page behind the canvas bleed through as bright streaks along every card edge.
+ * Keep colour as a plain overwrite (coverage already antialiases the edge) but
+ * accumulate alpha additively: over an opaque background it saturates to 1,
+ * while a transparent-background export still gets the real coverage.
+ */
+function keepFramebufferAlphaOpaque(mat: THREE.Material): void {
+  if (!mat.alphaToCoverage || mat.transparent) return;
+  mat.blending = THREE.CustomBlending;
+  mat.blendEquation = THREE.AddEquation;
+  mat.blendSrc = THREE.OneFactor;
+  mat.blendDst = THREE.ZeroFactor;
+  mat.blendEquationAlpha = THREE.AddEquation;
+  mat.blendSrcAlpha = THREE.OneFactor;
+  mat.blendDstAlpha = THREE.OneFactor;
+}
+
 export function createStyledMaterial(
   spec: MaterialSpec,
   shader: ShaderParams,
@@ -85,6 +105,7 @@ export function createStyledMaterial(
         })
       : new THREE.MeshStandardMaterial(commonParams);
 
+    keepFramebufferAlphaOpaque(mat);
     mat.userData.spec = spec;
     return mat;
   }
