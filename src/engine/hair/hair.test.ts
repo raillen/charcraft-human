@@ -18,9 +18,11 @@ import {
   getHeadwearHairFit,
 } from './scalp';
 import { createParallelTransportHairLockGeometry } from './hairLocks';
-import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+import { ensureLowPolyResTestProvider } from '../styles/lowpolyres/testProvider';
+import { ensureMpfb2TestProvider } from '../styles/mpfb2/testProvider';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 function assertFiniteGeometry(geo: THREE.BufferGeometry, label: string): void {
   const pos = geo.attributes.position;
@@ -49,7 +51,7 @@ test('createConformingHairCapGeometry conforms cleanly across all 6 head shapes 
   const shapes: HeadShape[] = ['oval', 'round', 'square', 'diamond', 'heart', 'blocky'];
   for (const headShape of shapes) {
     const surfaceParams: HeadSurfaceParams = {
-      style: 'makehuman',
+      style: 'mpfb2',
       radius: 0.19,
       gender: 'neutral',
       head: { ...DEFAULT_CHARACTER_CONFIG.head, headShape, faceWidth: 1.05 },
@@ -73,7 +75,7 @@ test('createConformingHairCapGeometry conforms cleanly across all 6 head shapes 
 
 test('createCohesiveAfroGeometry builds a single cohesive deterministic mesh clearing the eye/face zone', () => {
   const surfaceParams: HeadSurfaceParams = {
-    style: 'makehuman',
+    style: 'mpfb2',
     radius: 0.19,
     gender: 'feminine',
     head: { ...DEFAULT_CHARACTER_CONFIG.head, headShape: 'round' },
@@ -176,7 +178,7 @@ test('createParallelTransportHairLockGeometry produces twist-free finite meshes 
       points: p.pts,
       baseWidth: 0.04,
       tipWidth: 0.008,
-      style: 'makehuman',
+      style: 'mpfb2',
       polyDensity: 1.0,
       initialNormal: p.initN,
       hairTexture: 'straight',
@@ -220,7 +222,7 @@ test('wave and curl controls create real low-poly fiber deformation', () => {
       points,
       baseWidth: 0.04,
       tipWidth: 0.008,
-      style: 'makehuman',
+      style: 'mpfb2',
       polyDensity: 1,
       hairTexture: texture,
       curlAmount,
@@ -315,12 +317,16 @@ test('all hairstyles, bangs, and headwear combinations build cleanly and determi
     return { meshes, triangles };
   };
 
-  const assembly = new ModularCharacterAssembly(DEFAULT_CHARACTER_CONFIG);
+  const baseHairCfg = {
+    ...DEFAULT_CHARACTER_CONFIG,
+    mhpacks: { ...DEFAULT_CHARACTER_CONFIG.mhpacks, enabled: false },
+  };
+  const assembly = new ModularCharacterAssembly(baseHairCfg);
   let afroMeshCount = 0;
 
   for (let i = 0; i < styles.length; i++) {
     const hs = styles[i];
-    const cfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
+    const cfg = structuredClone(baseHairCfg);
     cfg.hair.style = hs;
     cfg.hair.bangs = bangsList[i % bangsList.length];
     cfg.accessories.headwear = headwearList[i % headwearList.length];
@@ -348,7 +354,7 @@ test('all hairstyles, bangs, and headwear combinations build cleanly and determi
   }
 
   // Verify cohesive afro uses cohesive surface (not 24 separate balls)
-  const cfgBald = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  const cfgBald = structuredClone(baseHairCfg);
   cfgBald.hair.style = 'bald';
   cfgBald.accessories.headwear = 'none';
   assembly.syncConfig(cfgBald, false);
@@ -363,6 +369,7 @@ test('all hairstyles, bangs, and headwear combinations build cleanly and determi
 test('strand density changes layered fiber density without changing the hairstyle', () => {
   const triangles = (density: number) => {
     const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
+    config.mhpacks.enabled = false;
     config.hair.style = 'long_straight';
     config.hair.texture = 'straight';
     config.hair.waveAmount = 0;
@@ -400,6 +407,7 @@ test('new haircut styles produce distinct procedural structures', () => {
   ];
   for (const [style, meshName] of cases) {
     const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
+    config.mhpacks.enabled = false;
     config.hair.style = style;
     config.accessories.headwear = 'none';
     const assembly = new ModularCharacterAssembly(config, false);
@@ -417,7 +425,7 @@ test('headwear fit envelope keeps crowns above voluminous hair', () => {
   cfgAfroCrown.hair.style = 'curly_afro';
   cfgAfroCrown.accessories.headwear = 'crown';
   const surf: HeadSurfaceParams = {
-    style: 'makehuman',
+    style: 'mpfb2',
     radius: 0.19,
     head: cfgAfroCrown.head,
     gender: cfgAfroCrown.body.gender,
@@ -434,6 +442,7 @@ test('headwear fit envelope keeps crowns above voluminous hair', () => {
 
 test('headwear hides covered upper crown hair while keeping visible lower hair and bangs', () => {
   const cfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  cfg.mhpacks.enabled = false;
   cfg.hair.style = 'long_straight';
   cfg.hair.bangs = 'curtain';
   cfg.accessories.headwear = 'none';

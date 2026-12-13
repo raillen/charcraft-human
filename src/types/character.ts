@@ -8,10 +8,10 @@ export type AssetCategoryId =
   | 'weapon'
   | 'prop';
 
-export type ArtStyleId = 'makehuman';
+export type ArtStyleId = 'mpfb2' | 'lowpolyres';
 
 export type GenderPresentation = 'feminine' | 'neutral' | 'masculine';
-export type AgeGroup = 'child' | 'teen' | 'adult' | 'elder';
+export type AgeGroup = 'baby' | 'child' | 'teen' | 'adult' | 'elder';
 export type TorsoShape = 'balanced' | 'athletic' | 'pear' | 'broad' | 'compact';
 export type PostureType = 'upright' | 'heroic' | 'relaxed' | 'slouched';
 
@@ -352,7 +352,7 @@ export interface AccessoriesParams {
 
 export interface MaterialSettings {
   polyDensity: number; // 0.5 - 1.5
-  textureResolution: 64 | 128 | 256 | 512;
+  textureResolution: 64 | 128 | 256 | 512 | 1024 | 2048;
   textureFilter: 'nearest' | 'linear';
   skinRoughness: number;
   clothDetailStrength: number;
@@ -383,6 +383,8 @@ export interface ShaderParams {
 export interface RigParams {
   pose: PoseId;
   animation: AnimationId;
+  externalClipId: string | null;
+  externalRootMotion: 'in-place' | 'full';
   animationSpeed: number; // 0.25 - 2.5
   isPlaying: boolean;
   showSkeleton: boolean;
@@ -391,6 +393,91 @@ export interface RigParams {
   gripLeft: number;
   gripRight: number;
   customJoints: CustomJointOverrides;
+}
+
+export type MhPackSlotId =
+  | 'hair'
+  | 'top'
+  | 'bottom'
+  | 'dress'
+  | 'suit'
+  | 'underwear'
+  | 'footwear'
+  | 'hat'
+  | 'gloves'
+  | 'eyewear'
+  | 'facewear'
+  | 'facialhair'
+  | 'accessory'
+  | 'eyebrows'
+  | 'eyelashes'
+  | 'eyes'
+  | 'teeth'
+  | 'tongue';
+
+export interface MhPacksAccessorySelection {
+  id: string;
+  materialId?: string | null;
+}
+
+export interface MhPacksParams {
+  enabled: boolean;
+  hairId: string | null;
+  hairMaterialId: string | null;
+  skinId: string | null;
+  proxyId: string | null;
+  topId: string | null;
+  topMaterialId: string | null;
+  bottomId: string | null;
+  bottomMaterialId: string | null;
+  dressId: string | null;
+  dressMaterialId: string | null;
+  suitId: string | null;
+  suitMaterialId: string | null;
+  underwearId: string | null;
+  underwearMaterialId: string | null;
+  footwearId: string | null;
+  footwearMaterialId: string | null;
+  hatId: string | null;
+  hatMaterialId: string | null;
+  glovesId: string | null;
+  glovesMaterialId: string | null;
+  eyewearId: string | null;
+  eyewearMaterialId: string | null;
+  facewearId: string | null;
+  facewearMaterialId: string | null;
+  facialhairId: string | null;
+  facialhairMaterialId: string | null;
+  eyebrowsId: string | null;
+  eyebrowsMaterialId: string | null;
+  eyelashesId: string | null;
+  eyelashesMaterialId: string | null;
+  eyesId: string | null;
+  eyesMaterialId: string | null;
+  teethId: string | null;
+  teethMaterialId: string | null;
+  tongueId: string | null;
+  tongueMaterialId: string | null;
+  accessories: MhPacksAccessorySelection[];
+  /** Additional layered clothing items stacked freely alongside primary slots. */
+  extraClothes?: MhPacksAccessorySelection[];
+  morphTargets: Record<string, number>;
+  poseId: string | null;
+}
+
+export type Mpfb2RigPreset = 'default' | 'game_engine' | 'game_engine_with_breast' | 'mixamo';
+
+export interface Mpfb2Params {
+  ancestryAfrican: number; // 0 - 1
+  ancestryAsian: number; // 0 - 1
+  ancestryCaucasian: number; // 0 - 1
+  proportions: number; // 0 - 1 (uncommon to ideal)
+  breastCupSize: number; // 0 - 1 (mincup to maxcup)
+  breastFirmness: number; // 0 - 1 (minfirmness to maxfirmness)
+  subdivisionLevel: 0 | 1;
+  rigPreset: Mpfb2RigPreset;
+  facialMorphExpressions: boolean;
+  asymmetry: number; // 0 - 1
 }
 
 export interface CharacterConfig {
@@ -409,6 +496,8 @@ export interface CharacterConfig {
   materials: MaterialSettings;
   shader: ShaderParams;
   rig: RigParams;
+  mpfb2: Mpfb2Params;
+  mhpacks: MhPacksParams;
 }
 
 export interface ViewportSettings {
@@ -447,7 +536,8 @@ export type LockableSection =
   | 'footwear'
   | 'accessories'
   | 'materials'
-  | 'shader';
+  | 'shader'
+  | 'mhpacks';
 
 export type LocksMap = Record<string, boolean>;
 

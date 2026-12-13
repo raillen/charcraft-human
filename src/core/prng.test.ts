@@ -10,14 +10,16 @@ import {
 } from './prng';
 import { ART_STYLES, DEFAULT_CHARACTER_CONFIG, GENDER_ITEM_POOLS, isArtStyleAvailable } from './catalog';
 
-test('art styles expose only makehuman and keep it in random pool', () => {
+test('art styles expose mpfb2 (random pool) and lowpolyres', () => {
   const ids = ART_STYLES.map((s) => s.id);
-  assert.deepEqual(ids, ['makehuman']);
-  assert.equal(isArtStyleAvailable('makehuman'), true);
-  assert.equal(ART_STYLES.find((s) => s.id === 'makehuman')?.inRandomPool, true);
+  assert.deepEqual(ids, ['mpfb2', 'lowpolyres']);
+  assert.equal(isArtStyleAvailable('mpfb2'), true);
+  assert.equal(isArtStyleAvailable('lowpolyres'), true);
+  assert.equal(ART_STYLES.find((s) => s.id === 'mpfb2')?.inRandomPool, true);
+  assert.equal(ART_STYLES.find((s) => s.id === 'lowpolyres')?.inRandomPool, false);
 });
 
-test('random art-style generation always selects makehuman', () => {
+test('random art-style generation selects mpfb2 from random pool', () => {
   for (let i = 0; i < 12; i++) {
     const config = randomizeCharacter(
       structuredClone(DEFAULT_CHARACTER_CONFIG),
@@ -25,7 +27,7 @@ test('random art-style generation always selects makehuman', () => {
       {},
       'artStyle'
     );
-    assert.equal(config.artStyle, 'makehuman');
+    assert.equal(config.artStyle, 'mpfb2');
   }
 });
 
@@ -159,19 +161,26 @@ test('adaptCharacterToGender updates gender-incompatible clothing and accessorie
   assert.notEqual(masc.accessories.neckwear, 'choker');
 });
 
-test('applyArtStyleIdentity applies MakeHuman texture and shader defaults', () => {
+test('applyArtStyleIdentity applies MPFB2 and LowPolyRes texture and shader defaults', () => {
   const dirty = structuredClone(DEFAULT_CHARACTER_CONFIG);
   dirty.materials.textureResolution = 64;
   dirty.materials.textureFilter = 'nearest';
   dirty.eyes.eyeStyle = 'pixel';
   dirty.shader.activeShader = 'cel';
 
-  const mh = applyArtStyleIdentity(dirty, 'makehuman');
-  assert.equal(mh.artStyle, 'makehuman');
-  assert.equal(mh.materials.textureResolution, 512);
-  assert.equal(mh.materials.textureFilter, 'linear');
-  assert.equal(mh.shader.activeShader, 'standard');
-  assert.equal(mh.eyes.eyeStyle, 'expressive');
+  const mpfb2 = applyArtStyleIdentity(dirty, 'mpfb2');
+  assert.equal(mpfb2.artStyle, 'mpfb2');
+  assert.equal(mpfb2.materials.textureResolution, 1024);
+  assert.equal(mpfb2.materials.textureFilter, 'linear');
+  assert.equal(mpfb2.shader.activeShader, 'standard');
+  assert.equal(mpfb2.eyes.eyeStyle, 'expressive');
+
+  const lowpoly = applyArtStyleIdentity(dirty, 'lowpolyres');
+  assert.equal(lowpoly.artStyle, 'lowpolyres');
+  assert.equal(lowpoly.materials.textureResolution, 512);
+  assert.equal(lowpoly.materials.textureFilter, 'linear');
+  assert.equal(lowpoly.shader.activeShader, 'standard');
+  assert.equal(lowpoly.eyes.eyeStyle, 'expressive');
 });
 
 test('enforceCompatibility clamps extreme values and reconciles overall combinations', () => {

@@ -19,7 +19,8 @@ export const SwitchField: React.FC<SwitchFieldProps> = ({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="w-full flex items-center justify-between gap-2 cursor-pointer select-none py-0.5 text-left"
+      data-focus-label={label}
+      className="w-full flex items-center justify-between gap-2 cursor-pointer select-none py-1.5 text-left"
     >
       <span className="min-w-0">
         <span className="block text-[11.5px] font-medium text-[#475569] dark:text-[#CBD5E1]">{label}</span>
@@ -30,7 +31,7 @@ export const SwitchField: React.FC<SwitchFieldProps> = ({
       <span
         aria-hidden="true"
         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-          checked ? 'bg-[#2563EB]' : 'bg-[#CBD5E1] dark:bg-[#333B4A]'
+          checked ? 'bg-[#0f6858]' : 'bg-[#CBD5E1] dark:bg-[#333B4A]'
         }`}
       >
         <span

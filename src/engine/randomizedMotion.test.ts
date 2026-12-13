@@ -22,9 +22,11 @@ import { isLegsCoveredByBottom } from './garments/coverage';
 import { resolveBottomLegCutoff } from './garments/fitting';
 import { createHumanoidRig, resetRigToRestPose } from './rigSystem';
 import { createStyledMaterial, DEFAULT_SCENE_LIGHT_STATE } from './shaderSystem';
-import { ensureMakeHumanTestProvider } from './styles/makehuman/testProvider';
+import { ensureLowPolyResTestProvider } from './styles/lowpolyres/testProvider';
+import { ensureMpfb2TestProvider } from './styles/mpfb2/testProvider';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 const BOTTOMS: CharacterConfig['bottom']['style'][] = [
   'skirt_short',
@@ -48,7 +50,7 @@ function assertFinite(root: THREE.Object3D, label: string): void {
   });
 }
 
-test('randomized MakeHuman assembly builds finite skinned body and hair across seeds', () => {
+test('randomized MPFB2 assembly builds finite skinned body and hair across seeds', () => {
   for (let i = 0; i < 48; i++) {
     const seed = `MOTION-QC-${String(i + 1).padStart(2, '0')}`;
     const config = randomizeCharacter(structuredClone(DEFAULT_CHARACTER_CONFIG), seed, {});
@@ -57,10 +59,10 @@ test('randomized MakeHuman assembly builds finite skinned body and hair across s
     config.rig.isPlaying = true;
     const assembly = new ModularCharacterAssembly(config, false);
     try {
-      assert.equal(config.artStyle, 'makehuman');
+      assert.equal(config.artStyle, 'mpfb2');
       assertFinite(assembly.rig.root, seed);
-      const mhBody = assembly.rig.root.getObjectByName('MakeHuman_Body');
-      assert.ok(mhBody instanceof THREE.SkinnedMesh, `${seed}: missing MakeHuman_Body`);
+      const mpfb2Body = assembly.rig.root.getObjectByName('MPFB2_Body');
+      assert.ok(mpfb2Body instanceof THREE.SkinnedMesh, `${seed}: missing MPFB2_Body`);
       assembly.rig.root.traverse((object) => {
         if (!(object instanceof THREE.SkinnedMesh)) return;
         const result = validateSkinAttributes(object.geometry, assembly.rig.allBones.length);

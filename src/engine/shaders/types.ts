@@ -3,6 +3,9 @@ import * as THREE from 'three';
 export interface MaterialSpec {
   color: string;
   map?: THREE.Texture | null;
+  normalMap?: THREE.Texture | null;
+  normalScale?: number;
+  aoMap?: THREE.Texture | null;
   roughnessMap?: THREE.Texture | null;
   bumpMap?: THREE.Texture | null;
   bumpScale?: number;
@@ -24,6 +27,8 @@ export interface MaterialSpec {
   isHair?: boolean;
   vertexColors?: boolean;
   alphaTest?: number;
+  alphaToCoverage?: boolean;
+  depthWrite?: boolean;
 }
 
 export interface SceneLightState {

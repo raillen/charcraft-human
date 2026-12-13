@@ -1,4 +1,4 @@
-import { ColorPalette } from './catalog';
+import { ART_STYLES, ColorPalette } from './catalog';
 import { CharacterConfig, MaterialSettings, ShaderId, ShaderParams } from '../types/character';
 import { getStyleRules } from './styleRules';
 
@@ -77,7 +77,9 @@ function resolveRetroMaterials(
     getStyleRules(config.artStyle).restoreHiResOnLeaveRetro &&
     (config.shader.activeShader === 'retro_ps1' || config.shader.activeShader === 'retro_n64');
   if (leavingRetro) {
-    return { ...config.materials, textureResolution: 512, textureFilter: 'linear' };
+    const defaultTexRes =
+      ART_STYLES.find((style) => style.id === config.artStyle)?.defaultTexRes ?? 512;
+    return { ...config.materials, textureResolution: defaultTexRes, textureFilter: 'linear' };
   }
   return null;
 }

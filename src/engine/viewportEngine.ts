@@ -9,8 +9,17 @@ import {
   ViewportSettings,
 } from '../types/character';
 import { ModularCharacterAssembly } from './characterBuilder';
-import { evaluateRigPose, getExtraArmOutward } from './rigSystem';
+import { getStyleModule } from './styles/registry';
+import { applyHandGrip, evaluateRigPose, getExtraArmOutward } from './rigSystem';
 import { getPoseCollisionSettings, PoseObstacle } from './anatomy/poseCollision';
+import {
+  evaluateLoadedCinevvaClipOnRig,
+  getCinevvaClipInfo,
+  getLoadedCinevvaClip,
+  loadCinevvaCatalogBrowser,
+  loadCinevvaClip,
+} from './animation/cinevva';
+import { getLoadedMhPackBvhPose } from './mhpacks';
 import {
   DEFAULT_SCENE_LIGHT_STATE,
   SceneLightState,
@@ -67,11 +76,13 @@ export class StudioViewportEngine {
   private renderDirty = false;
   private continuousRunning = false;
   private disposed = false;
+  private hasRenderedBody = false;
   private lastW = 0;
   private lastH = 0;
 
   private lastTickMs = 0;
   private animTime = 0;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private motionState = createMotionState();
   private lightState: SceneLightState = {
     keyDir: DEFAULT_SCENE_LIGHT_STATE.keyDir.clone(),
@@ -262,13 +273,57 @@ export class StudioViewportEngine {
     this.resizeObserver.observe(container);
 
     this.updateLoopState();
+    void this.ensureStyleAssets(initialConfig);
+  }
+
+  public async ensureStyleAssets(config: CharacterConfig = this.currentConfig): Promise<void> {
+    const mod = getStyleModule(config.artStyle);
+    const clipId = config.rig.externalClipId;
+    const hadClipBefore = clipId ? Boolean(getLoadedCinevvaClip(clipId)) : true;
+    const loadedStyleNew = await (mod.ensureAssets ? mod.ensureAssets(config) : Promise.resolve(false));
+    if (clipId && !hadClipBefore) {
+      await loadCinevvaCatalogBrowser()
+        .then(() => loadCinevvaClip(clipId))
+        .catch(() => null);
+    }
+    if (this.disposed) return;
+    const active = this.currentConfig;
+    if (getStyleModule(active.artStyle).id !== mod.id) return;
+    const clipArrived = Boolean(clipId && !hadClipBefore && getLoadedCinevvaClip(clipId));
+    if (!loadedStyleNew && !clipArrived && this.hasRenderedBody) return;
+
+    const shouldFrame = !this.hasRenderedBody;
+    this.hasRenderedBody = true;
+    if (loadedStyleNew || shouldFrame) {
+      this.character.rebuildAll(active, this.currentViewport.wireframe);
+    }
+    this.evaluatePoseNow();
+    if (shouldFrame) {
+      this.frameCharacter(false);
+    }
+    this.emitStats();
+    this.updateLoopState();
+    this.controls.update();
+    this.renderer.render(this.scene, this.activeCamera);
   }
 
   public updateCharacter(config: CharacterConfig): void {
     this.currentConfig = config;
-    this.character.syncConfig(config, this.currentViewport.wireframe, this.animTime);
+    // Character rebuilds run expensive garment-fit solvers synchronously.
+    // Coalesce bursts of config updates (slider drags, queued input events)
+    // into a single trailing rebuild with the latest config.
+    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      if (this.disposed) return;
+      this.character.syncConfig(this.currentConfig, this.currentViewport.wireframe, this.animTime);
+      this.evaluatePoseNow();
+      this.emitStats();
+      this.updateLoopState();
+      this.requestRender();
+      void this.ensureStyleAssets(this.currentConfig);
+    }, 60);
     this.evaluatePoseNow();
-    this.emitStats();
     this.updateLoopState();
     if (!this.continuousRunning && !this.renderBusy) {
       this.controls.update();
@@ -645,22 +700,46 @@ export class StudioViewportEngine {
 
   private evaluatePoseNow(motionDt = 1 / 60): void {
     const r = this.currentConfig.rig;
-    evaluateRigPose(
-      this.character.rig,
-      this.character.metrics,
-      r.pose,
-      r.animation,
-      r.isPlaying,
-      this.animTime,
-      this.currentConfig.body.posture,
-      r.customJoints,
-      getExtraArmOutward(this.currentConfig),
-      {
-        gripLeft: r.gripLeft,
-        gripRight: r.gripRight,
-        collision: getPoseCollisionSettings(this.currentConfig, this.character.rig, this.poseObstacles),
+    const gripLeft = r.gripLeft > 1e-4 ? r.gripLeft : undefined;
+    const gripRight = r.gripRight > 1e-4 ? r.gripRight : undefined;
+    const bvhPose =
+      !r.externalClipId &&
+      (!r.isPlaying || r.animation === 'none') &&
+      r.pose !== 'custom' &&
+      this.currentConfig.mhpacks.enabled &&
+      this.currentConfig.mhpacks.poseId
+        ? getLoadedMhPackBvhPose(this.currentConfig.mhpacks.poseId)
+        : null;
+
+    if (bvhPose) {
+      for (const bone of this.character.rig.allBones) bone.quaternion.identity();
+      evaluateLoadedCinevvaClipOnRig(this.character.rig, this.character.metrics, bvhPose, 0, {
+        rootMotion: r.externalRootMotion,
+      });
+      if (gripLeft !== undefined || gripRight !== undefined) {
+        applyHandGrip(this.character.rig, r.gripLeft, r.gripRight);
       }
-    );
+      this.character.rig.root.updateMatrixWorld(true);
+    } else {
+      evaluateRigPose(
+        this.character.rig,
+        this.character.metrics,
+        r.pose,
+        r.animation,
+        r.isPlaying,
+        this.animTime,
+        this.currentConfig.body.posture,
+        r.customJoints,
+        getExtraArmOutward(this.currentConfig),
+        {
+          gripLeft,
+          gripRight,
+          collision: getPoseCollisionSettings(this.currentConfig, this.character.rig, this.poseObstacles),
+          externalClipId: r.externalClipId ?? undefined,
+          externalRootMotion: r.externalRootMotion,
+        }
+      );
+    }
     applySecondaryMotion(
       this.character.rig,
       this.currentConfig,
@@ -675,8 +754,11 @@ export class StudioViewportEngine {
   }
 
   private needsContinuousLoop(): boolean {
-    const playingAnim =
-      this.currentConfig.rig.isPlaying && this.currentConfig.rig.animation !== 'none';
+    const r = this.currentConfig.rig;
+    const clipInfo = r.externalClipId ? getCinevvaClipInfo(r.externalClipId) : undefined;
+    const playingExternal = Boolean(r.externalClipId) && r.isPlaying && clipInfo?.kind !== 'pose';
+    const playingBuiltin = !r.externalClipId && r.isPlaying && r.animation !== 'none';
+    const playingAnim = playingExternal || playingBuiltin;
     const rotating = !this.isSoftwareGl && this.currentViewport.autoRotate;
     const ps1Jitter =
       this.currentConfig.shader.activeShader === 'retro_ps1' &&

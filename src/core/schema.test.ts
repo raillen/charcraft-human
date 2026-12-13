@@ -10,6 +10,7 @@ import {
   parseShortcutMap,
   parseViewportSettings,
 } from './schema';
+import { SCHEMA_VERSION, resolvePersistedCharacter } from './storage';
 
 test('mergeCharacterConfig fills missing sections with defaults', () => {
   const merged = mergeCharacterConfig({ seed: 'IMPORT-1', body: { height: 1.1 } });
@@ -25,9 +26,10 @@ test('new characters default to a playing idle animation', () => {
   assert.equal(merged.rig.isPlaying, true);
 });
 
-test('legacy highpoly and voxel payloads migrate cleanly to makehuman', () => {
-  assert.equal(mergeCharacterConfig({ artStyle: 'voxel' }).artStyle, 'makehuman');
-  assert.equal(mergeCharacterConfig({ artStyle: 'highpoly' }).artStyle, 'makehuman');
+test('legacy highpoly and voxel payloads migrate cleanly to mpfb2, while makehuman maps to lowpolyres', () => {
+  assert.equal(mergeCharacterConfig({ artStyle: 'voxel' }).artStyle, 'mpfb2');
+  assert.equal(mergeCharacterConfig({ artStyle: 'highpoly' }).artStyle, 'mpfb2');
+  assert.equal(mergeCharacterConfig({ artStyle: 'makehuman' }).artStyle, 'lowpolyres');
 });
 
 test('legacy hair textures receive matching wave/curl defaults', () => {
@@ -48,9 +50,10 @@ test('mergeCharacterConfig survives corrupt values and clamps NaN', () => {
   assert.deepEqual(merged.rig.customJoints, DEFAULT_CHARACTER_CONFIG.rig.customJoints);
 });
 
-test('legacy retro art style migrates safely to makehuman', () => {
+test('legacy retro art style migrates safely to mpfb2', () => {
   const merged = mergeCharacterConfig({ artStyle: 'retro' });
-  assert.equal(merged.artStyle, 'makehuman');
+  assert.equal(merged.artStyle, 'mpfb2');
+  assert.deepEqual(merged.mpfb2, DEFAULT_CHARACTER_CONFIG.mpfb2);
 });
 
 test('parseCharacterConfig rejects payloads without any character section', () => {
@@ -103,4 +106,51 @@ test('storage parsers reject invalid fields instead of trusting them', () => {
   assert.equal(viewport.gridSize, DEFAULT_VIEWPORT_SETTINGS.gridSize);
   assert.equal(viewport.autoRotate, false);
   assert.equal(viewport.lightingPreset, 'studio');
+});
+
+test('persisted v1 sessions upgrade startup style to mpfb2 while v2 preserves lowpolyres', () => {
+  assert.equal(SCHEMA_VERSION, 2);
+
+  const upgraded = resolvePersistedCharacter(1, {
+    artStyle: 'makehuman',
+    body: { height: 1.08 },
+    materials: { textureResolution: 512 },
+  });
+  assert.equal(upgraded.artStyle, 'mpfb2');
+  assert.equal(upgraded.body.height, 1.08);
+  assert.equal(upgraded.materials.textureResolution, 1024);
+
+  const keptV2 = resolvePersistedCharacter(2, {
+    artStyle: 'lowpolyres',
+    body: { height: 0.95 },
+  });
+  assert.equal(keptV2.artStyle, 'lowpolyres');
+  assert.equal(keptV2.body.height, 0.95);
+});
+
+test('mergeCharacterConfig preserves mhpacks morphTargets, accessories, and Cinevva clip settings cleanly', () => {
+  const merged = mergeCharacterConfig({
+    mhpacks: {
+      hairId: 'hair/long01',
+      skinId: 'skins/young_caucasian_female',
+      morphTargets: {
+        'targets/ears_elf': 0.75,
+        'targets/bad_nan': Number.NaN,
+      },
+      accessories: [{ id: 'clothes/necklace01', materialId: 'mat01' }],
+      poseId: 'poses/sitting01',
+    },
+    rig: {
+      externalClipId: 'ual1:Walk_Loop',
+      externalRootMotion: 'full',
+    },
+  });
+  assert.equal(merged.mhpacks.hairId, 'hair/long01');
+  assert.equal(merged.mhpacks.skinId, 'skins/young_caucasian_female');
+  assert.equal(merged.mhpacks.morphTargets['targets/ears_elf'], 0.75);
+  assert.equal('targets/bad_nan' in merged.mhpacks.morphTargets, false);
+  assert.deepEqual(merged.mhpacks.accessories, [{ id: 'clothes/necklace01', materialId: 'mat01' }]);
+  assert.equal(merged.mhpacks.poseId, 'poses/sitting01');
+  assert.equal(merged.rig.externalClipId, 'ual1:Walk_Loop');
+  assert.equal(merged.rig.externalRootMotion, 'full');
 });

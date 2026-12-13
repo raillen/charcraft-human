@@ -5,9 +5,16 @@ import {
   CustomJointOverrides,
   ExportFormat,
   LocksMap,
+  MhPacksParams,
+  Mpfb2Params,
   ViewportSettings,
 } from '../../types/character';
 import { ColorPalette } from '../../core/catalog';
+
+export interface MhPacksSectionProps {
+  mhpacks: MhPacksParams;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+}
 
 /** Quick export formats offered inline by the inspector. */
 export type QuickExportFormat = Extract<ExportFormat, 'glb' | 'obj' | 'json' | 'png' | 'atlas'>;
@@ -40,8 +47,11 @@ export interface ArtStyleSectionProps {
 }
 
 export interface MaterialsSectionProps {
+  artStyle: ArtStyleId;
   value: CharacterConfig['materials'];
+  mpfb2: Mpfb2Params;
   onPatch: (patch: Partial<CharacterConfig['materials']>) => void;
+  onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
   viewport: ViewportSettings;
   onUpdateViewport: (patch: Partial<ViewportSettings>) => void;
 }
@@ -53,12 +63,18 @@ export interface ShaderSectionProps {
 }
 
 export interface RigSectionProps {
+  artStyle: ArtStyleId;
   value: CharacterConfig['rig'];
+  mpfb2: Mpfb2Params;
+  mhpacks: MhPacksParams;
   onPatch: (patch: Partial<CharacterConfig['rig']>) => void;
+  onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
   onPatchJoint: (joint: keyof CustomJointOverrides, axis: 'x' | 'y' | 'z', value: number) => void;
 }
 
 export interface ExportSectionProps {
   onQuickExportFormat: (format: QuickExportFormat) => void;
   onOpenExportModal: () => void;
+  onOpenCredits?: () => void;
 }

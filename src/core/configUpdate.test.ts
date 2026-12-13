@@ -41,7 +41,7 @@ test('applyColorPalette only touches color-bearing fields', () => {
 
 test('resolveShaderSelection keeps PS1 values when leaving retro shaders', () => {
   const base = structuredClone(DEFAULT_CHARACTER_CONFIG);
-  base.artStyle = 'makehuman';
+  base.artStyle = 'mpfb2';
   base.shader = {
     ...base.shader,
     activeShader: 'retro_ps1',
@@ -53,8 +53,14 @@ test('resolveShaderSelection keeps PS1 values when leaving retro shaders', () =>
   assert.equal(result.shader.activeShader, 'standard');
   assert.equal(result.shader.ps1VertexSnap, 0.8);
   assert.equal(result.shader.ps1AffineWarp, 0.7);
-  assert.equal(result.materials.textureResolution, 512);
+  assert.equal(result.materials.textureResolution, 1024);
   assert.equal(result.materials.textureFilter, 'linear');
+
+  const lowpolyBase = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  lowpolyBase.artStyle = 'lowpolyres';
+  lowpolyBase.shader = { ...base.shader };
+  const lowpolyResult = resolveShaderSelection(lowpolyBase, 'standard');
+  assert.equal(lowpolyResult.materials.textureResolution, 512);
 });
 
 test('resolveShaderSelection applies retro texture defaults', () => {

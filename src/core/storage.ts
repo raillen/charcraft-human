@@ -10,6 +10,7 @@ import {
   DEFAULT_SHORTCUTS,
   DEFAULT_VIEWPORT_SETTINGS,
 } from './catalog';
+import { applyArtStyleIdentity } from './prng';
 import {
   mergeCharacterConfig,
   parseCharacterPresets,
@@ -19,7 +20,7 @@ import {
 } from './schema';
 
 export const STORAGE_KEY = 'polyforge_studio_state_v1';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface PersistedStudioState {
   version: number;
@@ -34,7 +35,23 @@ export interface PersistedStudioState {
   shortcuts: ShortcutMap;
 }
 
-export const DEFAULT_OPEN_ACCORDIONS = ['presets', 'body'];
+export const DEFAULT_OPEN_ACCORDIONS = [
+  'artStyle',
+  'presets',
+  'body',
+  'head',
+  'face',
+  'eyes',
+  'hair',
+  'top',
+  'bottom',
+  'footwear',
+  'accessories',
+  'rig',
+  'materials',
+  'shader',
+  'export',
+];
 
 const MIN_INSPECTOR_WIDTH = 280;
 const MAX_INSPECTOR_WIDTH = 520;
@@ -65,6 +82,24 @@ function readAccordionIds(value: unknown, fallback: string[]): string[] {
   return value.filter((entry): entry is string => typeof entry === 'string');
 }
 
+/**
+ * Resolves the persisted startup character across storage versions.
+ * Pre-MPFB2 sessions (`version < 2`) upgrade their startup style to `mpfb2`
+ * while preserving sliders, colors, locks, and presets; explicit `lowpolyres`
+ * choices saved under `version >= 2` remain intact across reloads.
+ */
+export function resolvePersistedCharacter(
+  rawVersion: unknown,
+  rawCharacter: unknown
+): CharacterConfig {
+  const merged = mergeCharacterConfig(rawCharacter);
+  const savedVersion = typeof rawVersion === 'number' && Number.isFinite(rawVersion) ? rawVersion : 1;
+  if (savedVersion < 2 && merged.artStyle !== 'mpfb2') {
+    return applyArtStyleIdentity(merged, 'mpfb2');
+  }
+  return merged;
+}
+
 export function loadPersistedState(): PersistedStudioState {
   const defaults = getDefaultPersistedState();
   if (typeof window === 'undefined' || !window.localStorage) return defaults;
@@ -83,7 +118,7 @@ export function loadPersistedState(): PersistedStudioState {
       inspectorOpen:
         typeof record.inspectorOpen === 'boolean' ? record.inspectorOpen : defaults.inspectorOpen,
       openAccordions: readAccordionIds(record.openAccordions, defaults.openAccordions),
-      character: mergeCharacterConfig(record.character),
+      character: resolvePersistedCharacter(record.version, record.character),
       viewport: parseViewportSettings(record.viewport),
       locks: parseLocksMap(record.locks),
       customPresets: parseCharacterPresets(record.customPresets),

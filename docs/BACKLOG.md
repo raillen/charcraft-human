@@ -2,14 +2,13 @@
 
 Lista viva de pendências. Itens marcados como **PENDENTE** não são o foco atual; o foco atual está em "Em andamento".
 
-## Em andamento — Style packs (ADR-001)
+## Em andamento — Style packs (ADR-001 / ADR-002)
 
-- [x] F1: contrato de estilo — `core/styleRules.ts` (pools de sorteio, identidade, capabilities) + `engine/styles/` (`StyleModule`: rig/metrics/landmarks); `prng`, `configUpdate` e `characterBuilder` consomem o contrato; highpoly/voxel como módulos exaustivos sobre `ArtStyleId`.
-- [x] F2: capability routing — todos os decisões de geometria blocky (39 arquivos: hair, builders, accessories, textures, geometry, garments) consultam `StyleRules.blocky` em vez de `artStyle === 'voxel'`.
-- [x] F3 (protótipo): módulo `makehuman` — base hm08 + 24 targets macro CC0 (assets/makehuman), bake CPU por gênero/idade/músculo/gordura, correção de A-pose→rest, rig canônico posicionado na malha, auto-skinning por proximidade, olhos/blink compartilhados, roupa/cabelo via contrato. Preset `preset_makehuman`.
-- [ ] F3.1: **artefatos de skinning** (leque/pernas abertas no corpo makehuman) — trocar auto-skinning por proximidade pelos pesos reais do rig MakeHuman (MHX2/MPFB ou dados de rig); hoje vértices recebem ossos errados.
-- [ ] F3.2: métricas de largura/radio ainda procedurais no makehuman (roupa flutua um pouco); derivar colisores da malha morphada.
-- [ ] F4: perfis de aleatoriedade por estilo + parâmetros extras namespaced no inspetor; export validado com SkinnedMesh + morphs.
+- [x] F1: contrato de estilo — `core/styleRules.ts` (pools de sorteio, identidade, capabilities) + `engine/styles/` (`StyleModule`: rig/metrics/landmarks); `prng`, `configUpdate` e `characterBuilder` consomem o contrato sobre `ArtStyleId`.
+- [x] F2: capability routing — decisões de geometria blocky consultam `StyleRules.blocky`.
+- [x] F3 (MakeHuman clássico preservado como `lowpolyres`): base hm08 de 13,3k vértices + 24 targets macro CC0 (`assets/makehuman`) + escultura procedural mantidos em `engine/styles/lowpolyres/` com preset `preset_lowpolyres` e migração de `artStyle: 'makehuman'` → `'lowpolyres'`.
+- [x] F4 (migração `mpfb2`): novo estilo padrão em `engine/styles/mpfb2/` usando dados CC0 de `public/assets/mpfb2/` — loader assíncrono com cache e descompressão `.target.gz`, subdivisão Catmull-Clark nível 1 opcional (53.514 vértices soldados / 107.024 triângulos), `macroStack.ts` (`macro.json` + ancestria africana/asiática/caucasiana, proporções, copa/firmeza mamária e faixa `'baby'`), `targetMapping.ts` (~200 alvos anatômicos, cabeças, expressões e assimetria), texturas até 2048 px com máscaras anatômicas (`sss.png`, `mpfb_*.jpg`), 4 presets de rig (`default`, `game_engine`, `game_engine_with_breast`, `mixamo`) com pesos interpolados na subdivisão e controles namespaced em `config.mpfb2`.
+- [ ] F4.1: exportar blendshapes/targets opcionais diretamente para glTF/GLB e code-splitting do módulo `lowpolyres` para reduzir o bundle JS principal.
 
 ## Pendente — Corpo (rosto, pescoço, braços, mãos, tronco/torso)
 

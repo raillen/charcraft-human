@@ -7,10 +7,13 @@ import { randomizeCharacter } from '../../core/prng';
 import { CharacterConfig, HairStyleId } from '../../types/character';
 import { ModularCharacterAssembly } from '../characterBuilder';
 import { HeadSurfaceParams, sampleHeadSurface } from '../anatomy/faceSurface';
-import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
-import { getBakedBody } from '../styles/makehuman/morph';
+import { ensureLowPolyResTestProvider } from '../styles/lowpolyres/testProvider';
+import { getBakedBody } from '../styles/lowpolyres/morph';
+import { ensureMpfb2TestProvider } from '../styles/mpfb2/testProvider';
+import { getBakedMpfb2Body } from '../styles/mpfb2/morph';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 const LONG_STYLES: HairStyleId[] = [
   'long_straight',
@@ -23,15 +26,18 @@ const LONG_STYLES: HairStyleId[] = [
 ];
 
 function assertHairClearance(config: CharacterConfig, label: string): void {
-  const assembly = new ModularCharacterAssembly(config, false);
+  const testConfig = { ...config, mhpacks: { ...config.mhpacks, enabled: false } };
+  const assembly = new ModularCharacterAssembly(testConfig, false);
   try {
     const hair = assembly.rig.root.getObjectByName('Hair');
     assert.ok(hair, `${label}: missing Hair group`);
     const metrics = assembly.metrics;
     const landmarks = assembly.faceLandmarks;
-    const baked = config.artStyle === 'makehuman'
-      ? getBakedBody(config, metrics.totalHeight)
-      : null;
+    const baked = config.artStyle === 'mpfb2'
+      ? getBakedMpfb2Body(config, metrics.totalHeight)
+      : config.artStyle === 'lowpolyres'
+        ? getBakedBody(config, metrics.totalHeight)
+        : null;
     const cran = baked?.cranium;
     const cranRadius = cran
       ? (cran.radii[0] + cran.radii[1] + cran.radii[2]) / 3

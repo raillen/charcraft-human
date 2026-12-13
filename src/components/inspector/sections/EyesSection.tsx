@@ -1,18 +1,61 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { EYEBROW_OPTIONS, EYE_OPTIONS, MOUTH_OPTIONS } from '../../../core/catalog';
-import { EyesAndExpressionParams, FaceExpression } from '../../../types/character';
-import { ColorField, SelectField, SliderField, ThumbnailGridField } from '../../InspectorControls';
+import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
+import { ArtStyleId, EyesAndExpressionParams, FaceExpression, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import { ColorField, SelectField, SliderField, SwitchField, ThumbnailGridField } from '../../InspectorControls';
+import { MhPackAssetPicker } from '../../controls/MhPackAssetPicker';
 import { SliceSectionProps } from '../types';
 
 export interface EyesSectionProps extends SliceSectionProps<EyesAndExpressionParams> {
+  artStyle: ArtStyleId;
+  mpfb2: Mpfb2Params;
+  mhpacks: MhPacksParams;
+  onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
   onExpressionChange: (expression: FaceExpression) => void;
 }
 
+type PackFaceSlot = 'eyes' | 'eyebrows' | 'eyelashes' | 'teeth' | 'tongue';
+
 export const EyesSection: React.FC<EyesSectionProps> = ({
+  artStyle,
   value,
+  mpfb2,
+  mhpacks,
   onPatch,
+  onPatchMpfb2,
+  onPatchMhPacks,
   onExpressionChange,
-}) => (
+}) => {
+  const { catalog, loading } = useMhPackCatalog();
+  const [packSlot, setPackSlot] = useState<PackFaceSlot>('eyes');
+
+  const packItems = useMemo(
+    () => (catalog ? catalog.meshes.filter((m) => m.slot === packSlot) : []),
+    [catalog, packSlot]
+  );
+  const selectedId =
+    packSlot === 'eyes'
+      ? mhpacks.eyesId
+      : packSlot === 'eyebrows'
+        ? mhpacks.eyebrowsId
+        : packSlot === 'eyelashes'
+          ? mhpacks.eyelashesId
+          : packSlot === 'teeth'
+            ? mhpacks.teethId
+            : mhpacks.tongueId;
+  const selectedMatId =
+    packSlot === 'eyes'
+      ? mhpacks.eyesMaterialId
+      : packSlot === 'eyebrows'
+        ? mhpacks.eyebrowsMaterialId
+        : packSlot === 'eyelashes'
+          ? mhpacks.eyelashesMaterialId
+          : packSlot === 'teeth'
+            ? mhpacks.teethMaterialId
+            : mhpacks.tongueMaterialId;
+
+  return (
   <>
     <SelectField
       label="Expressão facial"
@@ -28,6 +71,76 @@ export const EyesSection: React.FC<EyesSectionProps> = ({
       ]}
       onChange={onExpressionChange}
     />
+    {artStyle === 'mpfb2' && (
+      <SwitchField
+        label="Expressões faciais via morphs MPFB2"
+        checked={mpfb2.facialMorphExpressions}
+        onChange={(facialMorphExpressions) => onPatchMpfb2({ facialMorphExpressions })}
+      />
+    )}
+
+    <div className="pt-2 pb-1 mt-1 border-t border-[#E2E5EA] dark:border-[#262B35] space-y-2">
+      <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+        Olhos, Sobrancelhas, Cílios &amp; Boca (MakeHuman)
+      </span>
+      <div className="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-white/5 p-0.5 rounded-lg">
+        {(
+          [
+            ['eyes', 'Olhos'],
+            ['eyebrows', 'Sobran.'],
+            ['eyelashes', 'Cílios'],
+            ['teeth', 'Dentes'],
+            ['tongue', 'Língua'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setPackSlot(id)}
+            className={`py-1 px-0.5 text-[9.5px] font-medium rounded-md truncate transition-colors ${
+              packSlot === id
+                ? 'bg-white dark:bg-[#191f2b] text-[#0f6858] dark:text-teal-300 shadow-xs'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <MhPackAssetPicker
+        label={
+          packSlot === 'eyes'
+            ? 'Olhos 3D & Íris (Pack)'
+            : packSlot === 'eyebrows'
+              ? 'Sobrancelhas (Pack)'
+              : packSlot === 'eyelashes'
+                ? 'Cílios (Pack)'
+                : packSlot === 'teeth'
+                  ? 'Arcada Dentária (Pack)'
+                  : 'Língua (Pack)'
+        }
+        items={packItems}
+        selectedId={selectedId}
+        selectedMaterialId={selectedMatId}
+        nullable
+        nullLabel="Padrão / Nenhum"
+        loading={loading}
+        onSelect={(id, mat) => {
+          if (packSlot === 'eyes') onPatchMhPacks({ eyesId: id, eyesMaterialId: mat ?? null });
+          else if (packSlot === 'eyebrows') onPatchMhPacks({ eyebrowsId: id, eyebrowsMaterialId: mat ?? null });
+          else if (packSlot === 'eyelashes') onPatchMhPacks({ eyelashesId: id, eyelashesMaterialId: mat ?? null });
+          else if (packSlot === 'teeth') onPatchMhPacks({ teethId: id, teethMaterialId: mat ?? null });
+          else onPatchMhPacks({ tongueId: id, tongueMaterialId: mat ?? null });
+        }}
+        onSelectMaterial={(mat) => {
+          if (packSlot === 'eyes') onPatchMhPacks({ eyesMaterialId: mat });
+          else if (packSlot === 'eyebrows') onPatchMhPacks({ eyebrowsMaterialId: mat });
+          else if (packSlot === 'eyelashes') onPatchMhPacks({ eyelashesMaterialId: mat });
+          else if (packSlot === 'teeth') onPatchMhPacks({ teethMaterialId: mat });
+          else onPatchMhPacks({ tongueMaterialId: mat });
+        }}
+      />
+    </div>
     <ThumbnailGridField
       label="Estilo dos olhos"
       kind="eye"
@@ -77,4 +190,5 @@ export const EyesSection: React.FC<EyesSectionProps> = ({
     <SliderField label="Volume dos lábios" value={value.lipFullness} min={0} max={1} defaultValue={0.45} onChange={(lipFullness) => onPatch({ lipFullness })} />
     <ColorField label="Cor dos lábios" value={value.lipColor} onChange={(lipColor) => onPatch({ lipColor })} />
   </>
-);
+  );
+};

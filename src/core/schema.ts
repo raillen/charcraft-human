@@ -2,6 +2,8 @@ import {
   CharacterConfig,
   CharacterPreset,
   LocksMap,
+  MhPacksAccessorySelection,
+  MhPacksParams,
   ShortcutMap,
   ViewportSettings,
 } from '../types/character';
@@ -10,6 +12,7 @@ import {
   ASSET_CATEGORIES,
   DEFAULT_CHARACTER_CONFIG,
   DEFAULT_CUSTOM_JOINTS,
+  DEFAULT_MHPACKS_PARAMS,
   DEFAULT_SHORTCUTS,
   DEFAULT_VIEWPORT_SETTINGS,
   HAIR_TEXTURE_CONTROLS,
@@ -71,7 +74,9 @@ function sanitizeAgainstDefaults<T>(defaults: T, candidate: unknown): T {
   return candidate === undefined ? defaults : (candidate as T);
 }
 
-function resolveArtStyle(_value: unknown): CharacterConfig['artStyle'] {
+function resolveArtStyle(value: unknown): CharacterConfig['artStyle'] {
+  if (value === 'mpfb2') return 'mpfb2';
+  if (value === 'lowpolyres' || value === 'makehuman') return 'lowpolyres';
   return DEFAULT_CHARACTER_CONFIG.artStyle;
 }
 
@@ -79,6 +84,93 @@ function resolveAssetCategory(value: unknown): CharacterConfig['assetCategory'] 
   return ASSET_CATEGORIES.some((category) => category.id === value)
     ? (value as CharacterConfig['assetCategory'])
     : DEFAULT_CHARACTER_CONFIG.assetCategory;
+}
+
+function sanitizeNullableString(candidate: unknown, fallback: string | null): string | null {
+  if (candidate === null) return null;
+  if (typeof candidate === 'string' && candidate.trim().length > 0) return candidate;
+  return fallback;
+}
+
+function sanitizeSelectionList(candidate: unknown): MhPacksAccessorySelection[] {
+  const out: MhPacksAccessorySelection[] = [];
+  if (!Array.isArray(candidate)) return out;
+  for (const entry of candidate) {
+    const rec = asRecord(entry);
+    if (rec && typeof rec.id === 'string' && rec.id.trim()) {
+      out.push({
+        id: rec.id,
+        materialId: typeof rec.materialId === 'string' && rec.materialId.trim() ? rec.materialId : null,
+      });
+    }
+  }
+  return out;
+}
+
+function sanitizeMhPacks(candidate: unknown): MhPacksParams {
+  const src = asRecord(candidate);
+  const d = DEFAULT_MHPACKS_PARAMS;
+  if (!src) {
+    return {
+      ...d,
+      accessories: [...d.accessories],
+      extraClothes: [...(d.extraClothes ?? [])],
+      morphTargets: { ...d.morphTargets },
+    };
+  }
+  const accessories = sanitizeSelectionList(src.accessories);
+  const extraClothes = sanitizeSelectionList(src.extraClothes);
+  const morphTargets: Record<string, number> = {};
+  if (isPlainObject(src.morphTargets)) {
+    for (const [k, v] of Object.entries(src.morphTargets)) {
+      if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) > 1e-4) {
+        morphTargets[k] = Math.max(-1.5, Math.min(1.5, v));
+      }
+    }
+  }
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : d.enabled,
+    hairId: sanitizeNullableString(src.hairId, d.hairId),
+    hairMaterialId: sanitizeNullableString(src.hairMaterialId, d.hairMaterialId),
+    skinId: sanitizeNullableString(src.skinId, d.skinId),
+    proxyId: sanitizeNullableString(src.proxyId, d.proxyId),
+    topId: sanitizeNullableString(src.topId, d.topId),
+    topMaterialId: sanitizeNullableString(src.topMaterialId, d.topMaterialId),
+    bottomId: sanitizeNullableString(src.bottomId, d.bottomId),
+    bottomMaterialId: sanitizeNullableString(src.bottomMaterialId, d.bottomMaterialId),
+    dressId: sanitizeNullableString(src.dressId, d.dressId),
+    dressMaterialId: sanitizeNullableString(src.dressMaterialId, d.dressMaterialId),
+    suitId: sanitizeNullableString(src.suitId, d.suitId),
+    suitMaterialId: sanitizeNullableString(src.suitMaterialId, d.suitMaterialId),
+    underwearId: sanitizeNullableString(src.underwearId, d.underwearId),
+    underwearMaterialId: sanitizeNullableString(src.underwearMaterialId, d.underwearMaterialId),
+    footwearId: sanitizeNullableString(src.footwearId, d.footwearId),
+    footwearMaterialId: sanitizeNullableString(src.footwearMaterialId, d.footwearMaterialId),
+    hatId: sanitizeNullableString(src.hatId, d.hatId),
+    hatMaterialId: sanitizeNullableString(src.hatMaterialId, d.hatMaterialId),
+    glovesId: sanitizeNullableString(src.glovesId, d.glovesId),
+    glovesMaterialId: sanitizeNullableString(src.glovesMaterialId, d.glovesMaterialId),
+    eyewearId: sanitizeNullableString(src.eyewearId, d.eyewearId),
+    eyewearMaterialId: sanitizeNullableString(src.eyewearMaterialId, d.eyewearMaterialId),
+    facewearId: sanitizeNullableString(src.facewearId, d.facewearId),
+    facewearMaterialId: sanitizeNullableString(src.facewearMaterialId, d.facewearMaterialId),
+    facialhairId: sanitizeNullableString(src.facialhairId, d.facialhairId),
+    facialhairMaterialId: sanitizeNullableString(src.facialhairMaterialId, d.facialhairMaterialId),
+    eyebrowsId: sanitizeNullableString(src.eyebrowsId, d.eyebrowsId),
+    eyebrowsMaterialId: sanitizeNullableString(src.eyebrowsMaterialId, d.eyebrowsMaterialId),
+    eyelashesId: sanitizeNullableString(src.eyelashesId, d.eyelashesId),
+    eyelashesMaterialId: sanitizeNullableString(src.eyelashesMaterialId, d.eyelashesMaterialId),
+    eyesId: sanitizeNullableString(src.eyesId, d.eyesId),
+    eyesMaterialId: sanitizeNullableString(src.eyesMaterialId, d.eyesMaterialId),
+    teethId: sanitizeNullableString(src.teethId, d.teethId),
+    teethMaterialId: sanitizeNullableString(src.teethMaterialId, d.teethMaterialId),
+    tongueId: sanitizeNullableString(src.tongueId, d.tongueId),
+    tongueMaterialId: sanitizeNullableString(src.tongueMaterialId, d.tongueMaterialId),
+    accessories,
+    extraClothes,
+    morphTargets,
+    poseId: sanitizeNullableString(src.poseId, d.poseId),
+  };
 }
 
 /**
@@ -99,6 +191,17 @@ export function mergeCharacterConfig(value: unknown): CharacterConfig {
     if (!('curlAmount' in partial.hair)) hair.curlAmount = controls.curlAmount;
   }
 
+  const rigRaw = asRecord(partial.rig);
+  const rigMerged = {
+    ...mergeSection(DEFAULT_CHARACTER_CONFIG.rig, partial.rig),
+    externalClipId: sanitizeNullableString(rigRaw?.externalClipId, DEFAULT_CHARACTER_CONFIG.rig.externalClipId),
+    externalRootMotion: rigRaw?.externalRootMotion === 'full' ? ('full' as const) : ('in-place' as const),
+    customJoints: mergeSection(
+      DEFAULT_CUSTOM_JOINTS,
+      isPlainObject(partial.rig) ? partial.rig.customJoints : undefined
+    ),
+  };
+
   const merged: CharacterConfig = {
     ...DEFAULT_CHARACTER_CONFIG,
     seed: typeof partial.seed === 'string' && partial.seed.trim() ? partial.seed : DEFAULT_CHARACTER_CONFIG.seed,
@@ -115,13 +218,9 @@ export function mergeCharacterConfig(value: unknown): CharacterConfig {
     accessories: mergeSection(DEFAULT_CHARACTER_CONFIG.accessories, partial.accessories),
     materials: mergeSection(DEFAULT_CHARACTER_CONFIG.materials, partial.materials),
     shader: mergeSection(DEFAULT_CHARACTER_CONFIG.shader, partial.shader),
-    rig: {
-      ...mergeSection(DEFAULT_CHARACTER_CONFIG.rig, partial.rig),
-      customJoints: mergeSection(
-        DEFAULT_CUSTOM_JOINTS,
-        isPlainObject(partial.rig) ? partial.rig.customJoints : undefined
-      ),
-    },
+    rig: rigMerged,
+    mpfb2: mergeSection(DEFAULT_CHARACTER_CONFIG.mpfb2, partial.mpfb2),
+    mhpacks: sanitizeMhPacks(partial.mhpacks),
   };
 
   return enforceCompatibility(merged);
@@ -136,7 +235,7 @@ export function parseCharacterConfig(value: unknown): CharacterConfig | null {
 
   const candidate = isPlainObject(record.config) ? record.config : record;
   // A payload with no recognizable section is not a character at all.
-  const hasCharacterSection = ['body', 'head', 'face', 'eyes', 'hair', 'top', 'bottom'].some(
+  const hasCharacterSection = ['body', 'head', 'face', 'eyes', 'hair', 'top', 'bottom', 'mpfb2'].some(
     (key) => isPlainObject(candidate[key])
   );
   if (!hasCharacterSection) return null;

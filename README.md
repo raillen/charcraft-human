@@ -20,7 +20,9 @@ O projeto é mantido no repositório `charscraft`. A geração geométrica atual
 - Física de cabelo com gravidade, ondulação viajante e brisa no idle, raiz fixa e pontas amortecidas.
 - Bonés, chapéus, tocas e boinas escondem apenas a região superior coberta; cabelo, franjas e fios fora do chapéu continuam visíveis.
 - Rosto com controles de órbitas, maçãs do rosto, filtro labial, íris, pupila, cílios, sobrancelhas, lábios, sardas, cicatrizes e maquiagem; piscar físico funciona em olhos 3D e 2D/textura.
-- Estilo geométrico ativo: **High Quality Low Poly**. **Voxel / Blocky** permanece preservado no código, nos presets e na exportação, mas está temporariamente desativado na interface.
+- **Estilos geométricos ativos (`StyleModule`)**:
+  - **MPFB2 Realista (`mpfb2`, padrão)**: pipeline baseada nos dados CC0 do MPFB2 (`public/assets/mpfb2/`), com `macro.json` + biblioteca `.target.gz`, subdivisão Catmull-Clark nível 1 (13.380 → 53.514 vértices soldados / 107.024 triângulos), 4 presets de rig (`default`, `game_engine`, `game_engine_with_breast`, `mixamo`), texturas de pele até 2048 px guiadas por máscaras anatômicas/SSS, ancestria combinatória, faixa etária `'baby'` e morphs faciais de expressão/assimetria.
+  - **MakeHuman LowPolyRes (`lowpolyres`)**: versão leve preservada da malha base `hm08` (13.380 vértices, 24 targets macro e texturas até 512 px) para cenários econômicos e compatibilidade com payloads legados (`artStyle: 'makehuman'`).
 - Presets de personagens, paletas harmoniosas, presets personalizados e persistência local.
 - Histórico de alterações com desfazer e refazer.
 - Viewport interativo com vistas frontal, lateral, traseira, superior, três quartos e close facial.
@@ -106,6 +108,8 @@ No GLB e no glTF com rig e animações, o clipe `Grip` fecha e reabre as duas m�
 ## Arquitetura
 
 ```text
+assets/makehuman/                  # Dados base e targets macro da variante LowPolyRes
+public/assets/mpfb2/               # Dados CC0 do MPFB2 carregados sob demanda (sem código GPL)
 src/
 ├── App.tsx                      # Composição da interface e integração dos hooks
 ├── components/
@@ -137,6 +141,7 @@ src/
 │   ├── garments/                # Cobertura corporal e fitting de vestuário
 │   ├── geometry/                # Lofts, torso, membros, cabeça, olhos, mãos, sapatos
 │   ├── hair/                    # Casca craniana, mechas e estilos isolados
+│   ├── styles/                  # StyleModule packs (`mpfb2/` e `lowpolyres/`)
 │   ├── shaders/                 # GLSL, materiais, uniformes e contorno
 │   ├── textures/                # Face, tecido, bump e texturas de estúdio
 │   ├── anatomy/                 # Métricas, landmarks, superfície e skinning
@@ -199,4 +204,4 @@ Para contribuir, prefira alterações pequenas e verificáveis, preservando a co
 
 ## Licença
 
-Não foi identificado um arquivo de licença na revisão consultada. Nenhuma licença de código aberto é presumida; consulte o responsável pelo repositório sobre direitos de uso e distribuição.
+Não foi identificado um arquivo de licença para o código principal do repositório; consulte o responsável pelo projeto antes de distribuir. Os ativos anatômicos em `public/assets/mpfb2/` derivam dos dados CC0 1.0 Universal do MPFB2/MakeHuman (ver `public/assets/mpfb2/LICENSE.ASSETS.md`); nenhuma rotina Python GPLv3 do MPFB2 foi incluída no projeto.

@@ -1,6 +1,6 @@
 import { getStyleRules } from '../../core/styleRules';
 import * as THREE from 'three';
-import { ArtStyleId, HairTextureType } from '../../types/character';
+import { ArtStyleId, HairTextureType, MaterialSettings } from '../../types/character';
 import { getOrCreateTexture } from './textureCache';
 
 export type HairCardVariant = 'lock' | 'crown' | 'curl';
@@ -68,7 +68,7 @@ function drawPointedMask(
 export function createHairCardTexture(params: {
   texture: HairTextureType;
   artStyle: ArtStyleId;
-  resolution: 64 | 128 | 256 | 512;
+  resolution: MaterialSettings['textureResolution'];
   filter: 'nearest' | 'linear';
   variant?: HairCardVariant;
 }): THREE.Texture {

@@ -51,6 +51,11 @@ export function createStyledMaterial(
     const commonParams: THREE.MeshStandardMaterialParameters = {
       color: spec.map ? new THREE.Color('#ffffff') : new THREE.Color(spec.color),
       map: spec.map ?? null,
+      normalMap: spec.normalMap ?? null,
+      ...(spec.normalMap
+        ? { normalScale: new THREE.Vector2(spec.normalScale ?? 1, spec.normalScale ?? 1) }
+        : {}),
+      aoMap: spec.aoMap ?? null,
       roughnessMap: spec.roughnessMap ?? null,
       bumpMap: spec.bumpMap ?? null,
       bumpScale: spec.bumpScale ?? 0.015,
@@ -62,6 +67,8 @@ export function createStyledMaterial(
       side: spec.side ?? THREE.FrontSide,
       vertexColors: Boolean(spec.vertexColors),
       alphaTest: spec.alphaTest ?? 0,
+      alphaToCoverage: Boolean(spec.alphaToCoverage),
+      depthWrite: spec.depthWrite ?? !spec.transparent,
       wireframe,
     };
 

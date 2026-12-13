@@ -1,5 +1,6 @@
 import { ArtStyleId } from '../../types/character';
-import { makehumanStyle } from './makehuman';
+import { lowpolyresStyle } from './lowpolyres';
+import { mpfb2Style } from './mpfb2';
 import { StyleModule } from './types';
 
 /**
@@ -7,7 +8,8 @@ import { StyleModule } from './types';
  * entry here at compile time.
  */
 const STYLE_MODULES: Record<ArtStyleId, StyleModule> = {
-  makehuman: makehumanStyle,
+  mpfb2: mpfb2Style,
+  lowpolyres: lowpolyresStyle,
 };
 
 export function getStyleModule(id: ArtStyleId): StyleModule {

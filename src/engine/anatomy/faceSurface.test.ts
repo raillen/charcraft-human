@@ -16,9 +16,11 @@ import {
   computeFaceLandmarks,
   resolveFaceRenderPlan,
 } from './landmarks';
-import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+import { ensureLowPolyResTestProvider } from '../styles/lowpolyres/testProvider';
+import { ensureMpfb2TestProvider } from '../styles/mpfb2/testProvider';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 function cloneConfig(): CharacterConfig {
   return JSON.parse(JSON.stringify(DEFAULT_CHARACTER_CONFIG));
@@ -27,7 +29,7 @@ function cloneConfig(): CharacterConfig {
 test('new head silhouettes and local controls move their corresponding landmarks', () => {
   const cfg = cloneConfig();
   const head = cfg.head;
-  const params = { style: 'makehuman' as const, radius: 0.2, head, gender: cfg.body.gender, eyes: cfg.eyes };
+  const params = { style: 'mpfb2' as const, radius: 0.2, head, gender: cfg.body.gender, eyes: cfg.eyes };
   const at = (x: number, y: number, z: number) => {
     const d = new THREE.Vector3(x, y, z).normalize();
     return deformHeadPoint(d.x, d.y, d.z, params);
@@ -87,7 +89,7 @@ test('sampleHeadSurface produces finite outward anchors on every headShape and e
         cfg.head.cheekFullness = headShape === 'round' ? 1.0 : 0.2;
 
         const params = {
-          style: 'makehuman' as const,
+          style: 'mpfb2' as const,
           radius: 0.2,
           head: cfg.head,
           gender: cfg.body.gender,
@@ -115,7 +117,7 @@ test('createSculptedHeadGeometry matches deformHeadPoint and has zero UV seam wr
   const cfg = cloneConfig();
   const radius = 0.21;
   const geo = createSculptedHeadGeometry({
-    style: 'makehuman',
+    style: 'mpfb2',
     polyDensity: 1.0,
     radius,
     head: cfg.head,
@@ -178,7 +180,7 @@ test('resolveFaceRenderPlan strictly prevents feature duplication across all tec
   const techniques: FaceTechnique[] = ['auto', 'texture', 'decal', 'geometry', 'hybrid'];
   const eyeStyles: EyeStyle[] = ['expressive', 'minimal', 'large_cartoon', 'anime', 'pixel', 'half_closed', 'button', 'determined'];
 
-  for (const artStyle of ['makehuman'] as const) {
+  for (const artStyle of ['mpfb2', 'lowpolyres'] as const) {
     for (const technique of techniques) {
       for (const eyeStyle of eyeStyles) {
         const cfg = cloneConfig();
@@ -262,7 +264,7 @@ test('ModularCharacterAssembly builds cleanly across head shapes and face techni
   // Verify deformHeadPoint matches direct evaluation cleanly
   const cfg = cloneConfig();
   const p = deformHeadPoint(0, 0, 1, {
-    style: 'makehuman',
+    style: 'mpfb2',
     radius: 0.2,
     head: cfg.head,
     gender: cfg.body.gender,

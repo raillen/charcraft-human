@@ -16,11 +16,21 @@ interface ThumbnailIconProps {
   accent?: string;
 }
 
-export const ThumbnailIcon: React.FC<ThumbnailIconProps> = ({ kind, id, accent = '#2563EB' }) => {
+export const ThumbnailIcon: React.FC<ThumbnailIconProps> = ({ kind, id, accent = '#0f6858' }) => {
   if (kind === 'artStyle') {
+    if (id === 'lowpolyres') {
+      return (
+        <svg viewBox="0 0 36 36" className="w-7 h-7" fill="none" aria-hidden="true">
+          <polygon points="18,4 28,11 26,24 18,30 10,24 8,11" stroke="currentColor" strokeWidth="1.7" fill={accent} fillOpacity="0.14" />
+          <path d="M8 11L18 15L28 11M18 15V30" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.55" />
+          <circle cx="14" cy="17" r="1.2" fill="currentColor" />
+          <circle cx="22" cy="17" r="1.2" fill="currentColor" />
+        </svg>
+      );
+    }
     return (
       <svg viewBox="0 0 36 36" className="w-7 h-7" fill="none" aria-hidden="true">
-        <path d="M18 4C25 4 29 9 29 16C29 23 24 28 18 30C12 28 7 23 7 16C7 9 11 4 18 4Z" stroke="currentColor" strokeWidth="1.7" fill={accent} fillOpacity="0.16" />
+        <path d="M18 4C25 4 29 9 29 16C29 23 24 28 18 30C12 28 7 23 7 16C7 9 11 4 18 4Z" stroke="currentColor" strokeWidth="1.7" fill={accent} fillOpacity="0.18" />
         <path d="M12 15C13.5 13.8 15.2 13.8 16.2 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         <path d="M19.8 15C21 13.8 22.8 13.8 24 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         <path d="M14 22C16 24 20 24 22 22" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

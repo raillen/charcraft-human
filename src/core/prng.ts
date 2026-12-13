@@ -30,7 +30,7 @@ import {
   ShoeStyleId,
   TopStyleId,
 } from '../types/character';
-import { ART_STYLES, COLOR_PALETTES, GENDER_ITEM_POOLS, HAIR_TEXTURE_CONTROLS, SKIN_TONES } from './catalog';
+import { ART_STYLES, COLOR_PALETTES, GENDER_ITEM_POOLS, HAIR_TEXTURE_CONTROLS, LEGACY_HAIR_TO_MHPACK, SKIN_TONES } from './catalog';
 import { ARCHETYPE_LABELS, ARCHETYPE_POOL, ARCHETYPE_PROFILES, THEME_POOL } from './archetypes';
 import type { OutfitTheme, SilhouetteArchetype } from './archetypes';
 import { clamp, round2 } from './math';
@@ -208,6 +208,7 @@ export function adaptCharacterToGender(
     if (!(pool.belt as readonly string[]).includes(next.accessories.belt)) {
       next.accessories.belt = 'sash';
     }
+    next.mhpacks.facialhairId = null;
   } else if (gender === 'masculine') {
     next.body.shoulderWidth = round2(Math.max(next.body.shoulderWidth, 1.04));
     next.body.hipWidth = round2(Math.min(next.body.hipWidth, 1.0));
@@ -278,6 +279,8 @@ export function randomizeCharacter(
   const bottomRng = new SeededRandom(`${seed}:bottom`);
   const footwearRng = new SeededRandom(`${seed}:footwear`);
   const accessoriesRng = new SeededRandom(`${seed}:accessories`);
+  const mpfb2Rng = new SeededRandom(`${seed}:mpfb2`);
+  const mhpacksRng = new SeededRandom(`${seed}:mhpacks`);
 
   const { archetype, theme } = resolveCharacterDna(seed);
   const profile = ARCHETYPE_PROFILES[archetype];
@@ -352,6 +355,18 @@ export function randomizeCharacter(
     next.body.thighThickness = pickOrKeep(locks, 'body', 'thighThickness', current.body.thighThickness, round2(rng.range(0.88, 1.15)));
     next.body.calfThickness = pickOrKeep(locks, 'body', 'calfThickness', current.body.calfThickness, round2(rng.range(0.88, 1.15)));
     next.body.armThickness = pickOrKeep(locks, 'body', 'armThickness', current.body.armThickness, round2(rng.range(0.88, 1.16)));
+
+    const rawAfr = mpfb2Rng.range(0.05, 0.95);
+    const rawAsn = mpfb2Rng.range(0.05, 0.95);
+    const rawCau = mpfb2Rng.range(0.05, 0.95);
+    const raceSum = rawAfr + rawAsn + rawCau;
+    next.mpfb2.ancestryAfrican = pickOrKeep(locks, 'body', 'ancestryAfrican', current.mpfb2.ancestryAfrican, round2(rawAfr / raceSum));
+    next.mpfb2.ancestryAsian = pickOrKeep(locks, 'body', 'ancestryAsian', current.mpfb2.ancestryAsian, round2(rawAsn / raceSum));
+    next.mpfb2.ancestryCaucasian = pickOrKeep(locks, 'body', 'ancestryCaucasian', current.mpfb2.ancestryCaucasian, round2(rawCau / raceSum));
+    next.mpfb2.proportions = pickOrKeep(locks, 'body', 'proportions', current.mpfb2.proportions, round2(mpfb2Rng.range(0.35, 0.88)));
+    next.mpfb2.breastCupSize = pickOrKeep(locks, 'body', 'breastCupSize', current.mpfb2.breastCupSize, round2(effectiveGender === 'feminine' ? mpfb2Rng.range(0.2, 0.85) : 0.5));
+    next.mpfb2.breastFirmness = pickOrKeep(locks, 'body', 'breastFirmness', current.mpfb2.breastFirmness, round2(mpfb2Rng.range(0.35, 0.85)));
+    next.mpfb2.asymmetry = pickOrKeep(locks, 'body', 'asymmetry', current.mpfb2.asymmetry, round2(mpfb2Rng.range(0.05, 0.25)));
   }
 
   const genderPool = GENDER_ITEM_POOLS[next.body.gender];
@@ -394,7 +409,7 @@ export function randomizeCharacter(
   // 4. Face Details
   if (shouldUpdate('face')) {
     const rng = faceRng;
-    const canHaveBeard = next.body.age !== 'child' && next.body.gender === 'masculine';
+    const canHaveBeard = next.body.age !== 'baby' && next.body.age !== 'child' && next.body.gender === 'masculine';
     const facialHair: FacialHairStyle = canHaveBeard
       ? (rng.pick(genderPool.facialHair) as FacialHairStyle)
       : 'none';
@@ -540,6 +555,50 @@ export function randomizeCharacter(
     next.accessories.beltColor = pickOrKeep(locks, 'accessories', 'beltColor', current.accessories.beltColor, '#4A3123');
   }
 
+  // 11. MakeHuman Asset Packs (hair, clothing, footwear, eyebrows, eyelashes)
+  if (shouldUpdate('mhpacks')) {
+    const rng = mhpacksRng;
+    const femHair = ['hair/ponytail01', 'hair/long01', 'hair/bob01', 'hair/bob02', 'hair/braid01', 'hair/afro01'];
+    const mascHair = ['hair/short01', 'hair/short02', 'hair/short03', 'hair/short04', 'hair/afro01'];
+    const neutHair = [...femHair, ...mascHair];
+    const hPool = next.body.gender === 'feminine' ? femHair : next.body.gender === 'masculine' ? mascHair : neutHair;
+    next.mhpacks.hairId = pickOrKeep(locks, 'mhpacks', 'hairId', current.mhpacks.hairId, rng.pick(hPool));
+    next.mhpacks.hairMaterialId = null;
+
+    if (!isLocked(locks, 'outfit', 'mhpacks')) {
+      const useSuit = rng.chance(0.45);
+      if (useSuit) {
+        const suits =
+          next.body.gender === 'feminine'
+            ? ['clothes/female_casualsuit01', 'clothes/female_casualsuit02', 'clothes/female_elegantsuit01', 'clothes/female_sportsuit01']
+            : ['clothes/male_casualsuit01', 'clothes/male_casualsuit02', 'clothes/male_casualsuit03', 'clothes/male_elegantsuit01'];
+        next.mhpacks.suitId = rng.pick(suits);
+        next.mhpacks.topId = null;
+        next.mhpacks.bottomId = null;
+        next.mhpacks.dressId = null;
+      } else {
+        const tops =
+          next.body.gender === 'feminine'
+            ? ['clothes/toigo_camisole_top', 'clothes/toigo_bodice-style_top', 'clothes/toigo_basic_tucked_t-shirt', 'clothes/toigo_fisherman_sweater']
+            : ['clothes/toigo_basic_tucked_t-shirt', 'clothes/namuhekam_male_polo_shirt', 'clothes/toigo_fisherman_sweater'];
+        const bottoms =
+          next.body.gender === 'feminine'
+            ? ['clothes/frankyaye_mini_skirt_01', 'clothes/toigo_long_full_skirt', 'clothes/cortu_cargo_pants', 'clothes/cortu_jeans_shorts']
+            : ['clothes/cortu_cargo_pants', 'clothes/cortu_jeans_shorts', 'clothes/rehmanpolanski_viking_pants'];
+        next.mhpacks.suitId = null;
+        next.mhpacks.dressId = null;
+        next.mhpacks.topId = rng.pick(tops);
+        next.mhpacks.bottomId = rng.pick(bottoms);
+      }
+      next.mhpacks.footwearId = rng.pick(['clothes/shoes01', 'clothes/shoes02', 'clothes/shoes03', 'clothes/shoes06']);
+      next.mhpacks.eyebrowsId = rng.pick(['eyebrows/eyebrow001', 'eyebrows/eyebrow002', 'eyebrows/eyebrow003', 'eyebrows/eyebrow004', 'eyebrows/eyebrow005']);
+      next.mhpacks.eyelashesId = next.body.gender === 'feminine' ? rng.pick(['eyelashes/eyelashes01', 'eyelashes/eyelashes02']) : 'eyelashes/eyelashes01';
+    }
+  } else if (shouldUpdate('hair') && !locks['mhpacks']) {
+    next.mhpacks.hairId = LEGACY_HAIR_TO_MHPACK[next.hair.style] ?? next.mhpacks.hairId;
+    next.mhpacks.hairMaterialId = null;
+  }
+
   return enforceCompatibility(next);
 }
 
@@ -646,6 +705,38 @@ export function enforceCompatibility(config: CharacterConfig): CharacterConfig {
   }
   if (out.body.gender === 'feminine') {
     out.face.facialHair = 'none';
+  }
+  if (out.artStyle === 'lowpolyres' && out.body.age === 'baby') {
+    out.body.age = 'child';
+  }
+
+  out.mpfb2.ancestryAfrican = clampFinite(out.mpfb2.ancestryAfrican, 0, 1, 0.25);
+  out.mpfb2.ancestryAsian = clampFinite(out.mpfb2.ancestryAsian, 0, 1, 0.2);
+  out.mpfb2.ancestryCaucasian = clampFinite(out.mpfb2.ancestryCaucasian, 0, 1, 0.55);
+  out.mpfb2.proportions = clampFinite(out.mpfb2.proportions, 0, 1, 0.58);
+  out.mpfb2.breastCupSize = clampFinite(out.mpfb2.breastCupSize, 0, 1, 0.5);
+  out.mpfb2.breastFirmness = clampFinite(out.mpfb2.breastFirmness, 0, 1, 0.55);
+  out.mpfb2.asymmetry = clampFinite(out.mpfb2.asymmetry, 0, 1, 0.15);
+  out.mpfb2.subdivisionLevel = out.mpfb2.subdivisionLevel === 0 ? 0 : 1;
+  if (
+    out.mpfb2.rigPreset !== 'default' &&
+    out.mpfb2.rigPreset !== 'game_engine' &&
+    out.mpfb2.rigPreset !== 'game_engine_with_breast' &&
+    out.mpfb2.rigPreset !== 'mixamo'
+  ) {
+    out.mpfb2.rigPreset = 'default';
+  }
+  if (out.rig.externalRootMotion !== 'full' && out.rig.externalRootMotion !== 'in-place') {
+    out.rig.externalRootMotion = 'in-place';
+  }
+  if (out.mhpacks && out.mhpacks.morphTargets) {
+    const cleanedTargets: Record<string, number> = {};
+    for (const [k, v] of Object.entries(out.mhpacks.morphTargets)) {
+      if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) > 1e-4) {
+        cleanedTargets[k] = clampFinite(v, -1.5, 1.5, 0);
+      }
+    }
+    out.mhpacks.morphTargets = cleanedTargets;
   }
   return out;
 }

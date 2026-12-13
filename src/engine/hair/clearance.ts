@@ -138,7 +138,7 @@ export function applyHairClearance(hairGroup: THREE.Group, params: HairClearance
           Math.abs(vertex.x) < eyeHalfWidth &&
           vertex.z > surfaceParams.radius * 0.35
         ) {
-          vertex.y = browClearY;
+          vertex.y = browClearY + 1e-4;
         }
       }
 

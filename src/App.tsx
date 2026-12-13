@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExportModal } from './components/ExportModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { ACCORDION_IDS, AccordionId } from './components/inspector/sectionMeta';
+import { InspectorTabId, SearchFocusRequest } from './components/inspector/tabs';
+import { SearchTarget } from './components/inspector/searchIndex';
 import { QuickExportFormat } from './components/inspector/types';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { CreditsModal } from './components/CreditsModal';
 import { TopToolbar } from './components/TopToolbar';
 import { ViewportOverlay } from './components/ViewportOverlay';
-import { ColorPalette } from './core/catalog';
+import { ColorPalette, DEFAULT_CHARACTER_CONFIG } from './core/catalog';
 import {
   canRedo,
   canUndo,
@@ -77,11 +80,16 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
 
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [creditsModalOpen, setCreditsModalOpen] = useState(false);
   const { notice, showNotice } = useNotice();
+  // 360px was the previous persisted default; new installs/docks open at the 392px blueprint width.
+  const initialInspectorWidth = initial.inspectorWidth === 360 ? 392 : initial.inspectorWidth;
   const {
     width: inspectorWidth,
     separatorProps,
-  } = useInspectorResize(initial.inspectorWidth);
+  } = useInspectorResize(initialInspectorWidth);
+  const [activeInspectorTab, setActiveInspectorTab] = useState<InspectorTabId>('modelos');
+  const [searchFocusRequest, setSearchFocusRequest] = useState<SearchFocusRequest | null>(null);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const viewportAreaRef = useRef<HTMLDivElement | null>(null);
@@ -238,11 +246,11 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
     setTheme(nextTheme);
     // Gently align the neutral studio backdrop unless the user picked a custom color.
     setViewport((vp) => {
-      if (vp.backgroundColor === '#EAECEF' && nextTheme === 'dark') {
+      if ((vp.backgroundColor === '#EAECEF' || vp.backgroundColor === '#E2E5EA') && nextTheme === 'dark') {
         return { ...vp, backgroundColor: '#191D24' };
       }
       if (vp.backgroundColor === '#191D24' && nextTheme === 'light') {
-        return { ...vp, backgroundColor: '#EAECEF' };
+        return { ...vp, backgroundColor: '#E2E5EA' };
       }
       return vp;
     });
@@ -265,6 +273,45 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
   const handleUpdateViewport = useCallback((patch: Partial<ViewportSettings>) => {
     setViewport((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const handleRestoreDefaults = useCallback(() => {
+    setHistory((prev) => pushHistory(prev, enforceCompatibility(structuredClone(DEFAULT_CHARACTER_CONFIG))));
+    showNotice('Personagem padrão restaurado.');
+  }, [showNotice]);
+
+  const handleSearchNavigate = useCallback((target: SearchTarget) => {
+    setInspectorOpen(true);
+    setActiveInspectorTab(target.tab);
+    setOpenAccordions((prev) => (prev.includes(target.section) ? prev : [...prev, target.section]));
+    setSearchFocusRequest({ label: target.label, nonce: Date.now() });
+  }, []);
+
+  const handleChangePose = useCallback(
+    (pose: CharacterConfig['rig']['pose']) => {
+      updateConfig((prev) => ({
+        ...prev,
+        rig: { ...prev.rig, pose, isPlaying: false, externalClipId: null },
+        mhpacks: { ...prev.mhpacks, poseId: null },
+      }));
+    },
+    [updateConfig]
+  );
+
+  const handleChangeAnimation = useCallback(
+    (animation: CharacterConfig['rig']['animation']) => {
+      updateConfig((prev) => ({
+        ...prev,
+        rig: {
+          ...prev.rig,
+          animation,
+          isPlaying: animation !== 'none',
+          externalClipId: null,
+        },
+        mhpacks: { ...prev.mhpacks, poseId: null },
+      }));
+    },
+    [updateConfig]
+  );
 
   const handleChangeShader = useCallback(
     (shader: ShaderId) => {
@@ -329,6 +376,7 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
     closeOverlays: () => {
       setExportModalOpen(false);
       setShortcutsModalOpen(false);
+      setCreditsModalOpen(false);
     },
     undo: () => setHistory((prev) => undoHistory(prev)),
     redo: () => setHistory((prev) => redoHistory(prev)),
@@ -345,7 +393,7 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
     <div
       data-art-style={config.artStyle}
       data-seed={config.seed}
-      className="h-screen w-screen flex flex-col overflow-hidden bg-[#F4F5F7] dark:bg-[#111317] text-[#181A1F] dark:text-[#F1F3F5]"
+      className="h-screen w-screen flex flex-col overflow-hidden bg-[#edf2f7] dark:bg-[#0f131b] text-slate-900 dark:text-slate-100"
     >
       {!uiHidden && (
         <TopToolbar
@@ -361,7 +409,12 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
           inspectorOpen={inspectorOpen}
           onToggleInspector={() => setInspectorOpen((v) => !v)}
           onOpenShortcuts={() => setShortcutsModalOpen(true)}
+          onOpenCredits={() => setCreditsModalOpen(true)}
           onOpenExport={() => setExportModalOpen(true)}
+          stats={stats}
+          artStyleLabel={config.artStyle === 'mpfb2' ? 'MPFB2 Realista' : 'MakeHuman LowPolyRes'}
+          onRestore={handleRestoreDefaults}
+          onSearchNavigate={handleSearchNavigate}
         />
       )}
 
@@ -398,11 +451,43 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
                 rig: {
                   ...prev.rig,
                   isPlaying: !prev.rig.isPlaying,
-                  animation: prev.rig.animation === 'none' ? 'idle' : prev.rig.animation,
+                  animation:
+                    !prev.rig.externalClipId && prev.rig.animation === 'none'
+                      ? 'idle'
+                      : prev.rig.animation,
                 },
               }))
             }
             uiHidden={uiHidden}
+            canUndo={canUndo(history)}
+            canRedo={canRedo(history)}
+            onUndo={() => setHistory((prev) => undoHistory(prev))}
+            onRedo={() => setHistory((prev) => redoHistory(prev))}
+            onHideUi={() => setUiHidden(true)}
+            onRandomizeAll={handleRandomizeAll}
+            seed={config.seed}
+            onApplySeed={handleApplySeed}
+            onSaveCustomPreset={handleSaveCustomPreset}
+            onImportJson={handleImportJson}
+            onExportJson={() => handleQuickExport('json')}
+            pose={config.rig.pose}
+            externalClipId={config.rig.externalClipId}
+            onChangePose={handleChangePose}
+            onChangeAnimation={handleChangeAnimation}
+            onClearExternalClip={() =>
+              updateConfig((prev) => ({
+                ...prev,
+                rig: { ...prev.rig, externalClipId: null, animation: 'idle', isPlaying: true },
+              }))
+            }
+            showSkeleton={config.rig.showSkeleton}
+            showBaseMesh={config.rig.showBaseMesh}
+            onToggleSkeleton={() =>
+              updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showSkeleton: !prev.rig.showSkeleton } }))
+            }
+            onToggleBaseMesh={() =>
+              updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showBaseMesh: !prev.rig.showBaseMesh } }))
+            }
           />
 
           {/* Discrete restore UI button in Zen mode */}
@@ -410,7 +495,7 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
             <button
               type="button"
               onClick={() => setUiHidden(false)}
-              className="absolute top-3 right-3 z-20 px-3 py-1.5 text-[11.5px] font-medium rounded border border-[#DCE0E6] dark:border-[#2C323F] bg-white/95 dark:bg-[#171A21]/95 text-[#181A1F] dark:text-[#F1F3F5] shadow-xs"
+              className="absolute top-3 right-3 z-20 px-3 py-1.5 text-[11.5px] font-medium rounded-lg border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-[#151a24]/95 backdrop-blur text-slate-800 dark:text-slate-100 shadow-sm"
             >
               Exibir interface (H)
             </button>
@@ -421,7 +506,7 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
             <div
               role="status"
               aria-live="polite"
-              className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded border border-[#DCE0E6] dark:border-[#2C323F] bg-white dark:bg-[#1A1E26] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] shadow-md whitespace-nowrap"
+              className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#191f2b] text-[12px] font-medium text-slate-800 dark:text-slate-100 shadow-md whitespace-nowrap"
             >
               {notice}
             </div>
@@ -433,11 +518,11 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
           <>
             <div
               {...separatorProps}
-              className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-[#2563EB]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] transition-colors z-10"
+              className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-[#0f6858]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6858] transition-colors z-10"
             />
             <div
               style={{ width: `${inspectorWidth}px` }}
-              className="shrink-0 h-full max-w-[85vw]"
+              className="shrink-0 h-full max-md:absolute max-md:right-0 max-md:top-0 max-md:bottom-0 max-md:z-30 max-md:shadow-2xl max-md:w-[min(392px,92vw)]!"
             >
               <InspectorPanel
                 config={config}
@@ -461,6 +546,12 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
                 onChangeShader={handleChangeShader}
                 onOpenExportModal={() => setExportModalOpen(true)}
                 onQuickExportFormat={handleQuickExport}
+                activeTab={activeInspectorTab}
+                onTabChange={setActiveInspectorTab}
+                onRandomizeAll={handleRandomizeAll}
+                onCollapseInspector={() => setInspectorOpen(false)}
+                focusRequest={searchFocusRequest}
+                onOpenCredits={() => setCreditsModalOpen(true)}
               />
             </div>
           </>
@@ -480,6 +571,11 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
         onClose={() => setShortcutsModalOpen(false)}
         shortcuts={shortcuts}
         onUpdateShortcuts={setShortcuts}
+      />
+
+      <CreditsModal
+        isOpen={creditsModalOpen}
+        onClose={() => setCreditsModalOpen(false)}
       />
     </div>
   );

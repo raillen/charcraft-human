@@ -346,7 +346,7 @@ export function createConformingHairCapGeometry(
 
   // Synthesize default surfaceParams when called through legacy signature (keeps test #26 100% compatible)
   const resolvedSurface: HeadSurfaceParams = surfaceParams ?? {
-    style: 'makehuman',
+    style: 'mpfb2',
     radius,
     gender: 'neutral',
     head: {

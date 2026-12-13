@@ -36,8 +36,30 @@ export interface StyleRules {
   applyIdentity(next: CharacterConfig, previousStyle: ArtStyleId): void;
 }
 
-export const MAKEHUMAN_RULES: StyleRules = {
-  id: 'makehuman',
+export const MPFB2_RULES: StyleRules = {
+  id: 'mpfb2',
+  baseMeshPreview: true,
+  restoreHiResOnLeaveRetro: true,
+  blocky: false,
+  showWardrobe: false,
+  poseCollision: false,
+  headShapePool: () => ['oval', 'round', 'square', 'diamond', 'heart', 'rectangle', 'triangle'],
+  eyeStylePool: () => ['expressive', 'minimal', 'determined'],
+  eyebrowStylePool: (gender) =>
+    gender === 'feminine' ? ['arched', 'natural', 'thin'] : ['natural', 'thick', 'arched'],
+  applyIdentity: (next) => {
+    next.materials.textureResolution = 1024;
+    next.materials.textureFilter = 'linear';
+    next.materials.polyDensity = 1.0;
+    next.shader.activeShader = 'standard';
+    next.shader.aoStrength = 0.5;
+    if (next.eyes.eyeStyle === 'pixel') next.eyes.eyeStyle = 'expressive';
+    if (next.eyes.eyebrowStyle === 'pixel') next.eyes.eyebrowStyle = 'natural';
+  },
+};
+
+export const LOWPOLYRES_RULES: StyleRules = {
+  id: 'lowpolyres',
   baseMeshPreview: true,
   restoreHiResOnLeaveRetro: true,
   blocky: false,
@@ -53,13 +75,15 @@ export const MAKEHUMAN_RULES: StyleRules = {
     next.materials.polyDensity = 1.0;
     next.shader.activeShader = 'standard';
     next.shader.aoStrength = 0.5;
+    if (next.body.age === 'baby') next.body.age = 'child';
     if (next.eyes.eyeStyle === 'pixel') next.eyes.eyeStyle = 'expressive';
     if (next.eyes.eyebrowStyle === 'pixel') next.eyes.eyebrowStyle = 'natural';
   },
 };
 
 const STYLE_RULES: Record<ArtStyleId, StyleRules> = {
-  makehuman: MAKEHUMAN_RULES,
+  mpfb2: MPFB2_RULES,
+  lowpolyres: LOWPOLYRES_RULES,
 };
 
 export function getStyleRules(id: ArtStyleId): StyleRules {

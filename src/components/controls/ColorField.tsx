@@ -19,7 +19,7 @@ export const ColorField: React.FC<ColorFieldProps> = ({
   onChange,
 }) => {
   return (
-    <div className="space-y-1.5">
+    <div data-focus-label={label} className="space-y-1.5 py-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11.5px] font-medium text-[#475569] dark:text-[#CBD5E1]">{label}</span>
         <div className="flex items-center gap-1.5">
@@ -57,7 +57,7 @@ export const ColorField: React.FC<ColorFieldProps> = ({
               aria-label={`Cor ${hex}`}
               className={`w-5 h-5 rounded-sm border transition-transform hover:scale-110 ${
                 value.toLowerCase() === hex.toLowerCase()
-                  ? 'border-[#2563EB] ring-1 ring-[#2563EB]'
+                  ? 'border-[#0f6858] ring-1 ring-[#0f6858]'
                   : 'border-black/15 dark:border-white/15'
               }`}
               style={{ backgroundColor: hex }}

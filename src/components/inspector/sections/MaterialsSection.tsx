@@ -7,10 +7,9 @@ import { MaterialsSectionProps } from '../types';
  * works with strings, so the conversion is explicit and validated here instead
  * of round-tripping through unchecked casts at the call site.
  */
-const TEXTURE_RESOLUTIONS = ['64', '128', '256', '512'] as const;
-type TextureResolutionValue = (typeof TEXTURE_RESOLUTIONS)[number];
+type TextureResolutionValue = '64' | '128' | '256' | '512' | '1024' | '2048';
 
-function fromResolution(value: 64 | 128 | 256 | 512): TextureResolutionValue {
+function fromResolution(value: 64 | 128 | 256 | 512 | 1024 | 2048): TextureResolutionValue {
   switch (value) {
     case 64:
       return '64';
@@ -20,10 +19,14 @@ function fromResolution(value: 64 | 128 | 256 | 512): TextureResolutionValue {
       return '256';
     case 512:
       return '512';
+    case 1024:
+      return '1024';
+    case 2048:
+      return '2048';
   }
 }
 
-function toResolution(value: TextureResolutionValue): 64 | 128 | 256 | 512 {
+function toResolution(value: TextureResolutionValue): 64 | 128 | 256 | 512 | 1024 | 2048 {
   switch (value) {
     case '64':
       return 64;
@@ -33,26 +36,51 @@ function toResolution(value: TextureResolutionValue): 64 | 128 | 256 | 512 {
       return 256;
     case '512':
       return 512;
+    case '1024':
+      return 1024;
+    case '2048':
+      return 2048;
   }
 }
 
 export const MaterialsSection: React.FC<MaterialsSectionProps> = ({
+  artStyle,
   value,
+  mpfb2,
   onPatch,
+  onPatchMpfb2,
   viewport,
   onUpdateViewport,
-}) => (
-  <>
-    <SliderField label="Densidade poligonal" value={value.polyDensity} min={0.5} max={1.5} defaultValue={1} onChange={(polyDensity) => onPatch({ polyDensity })} />
-    <SegmentedField
-      label="Resolução de textura"
-      value={fromResolution(value.textureResolution)}
-      options={[
+}) => {
+  const isMpfb2 = artStyle === 'mpfb2';
+  const resolutionOptions: Array<{ id: TextureResolutionValue; label: string }> = isMpfb2
+    ? [
+        { id: '256', label: '256px' },
+        { id: '512', label: '512px' },
+        { id: '1024', label: '1024px' },
+        { id: '2048', label: '2048px' },
+      ]
+    : [
         { id: '64', label: '64px' },
         { id: '128', label: '128px' },
         { id: '256', label: '256px' },
         { id: '512', label: '512px' },
-      ]}
+      ];
+
+  return (
+  <>
+    {isMpfb2 && (
+      <SwitchField
+        label="Subdivisão Catmull-Clark (53k vértices)"
+        checked={mpfb2.subdivisionLevel === 1}
+        onChange={(checked) => onPatchMpfb2({ subdivisionLevel: checked ? 1 : 0 })}
+      />
+    )}
+    <SliderField label="Densidade poligonal" value={value.polyDensity} min={0.5} max={1.5} defaultValue={1} onChange={(polyDensity) => onPatch({ polyDensity })} />
+    <SegmentedField
+      label="Resolução de textura"
+      value={fromResolution(value.textureResolution)}
+      options={resolutionOptions}
       onChange={(resolution) => onPatch({ textureResolution: toResolution(resolution) })}
     />
     <SegmentedField
@@ -77,4 +105,5 @@ export const MaterialsSection: React.FC<MaterialsSectionProps> = ({
       <SwitchField label="Sombras suaves" checked={viewport.shadowsEnabled} onChange={(shadowsEnabled) => onUpdateViewport({ shadowsEnabled })} />
     </div>
   </>
-);
+  );
+};

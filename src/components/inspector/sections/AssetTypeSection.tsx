@@ -21,7 +21,7 @@ export const AssetTypeSection: React.FC<AssetTypeSectionProps> = ({ value, onCha
           aria-pressed={active}
           className={`px-2.5 py-2 rounded border text-left transition-colors ${
             active
-              ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#1E3A8A]/30 text-[#1D4ED8] dark:text-[#93C5FD]'
+              ? 'border-[#0f6858] bg-[#e6f4f0] dark:bg-teal-950/70 text-[#0b5546] dark:text-[#5eead4]'
               : category.available
                 ? 'border-[#E2E5EA] dark:border-[#272D38] text-[#181A1F] dark:text-[#F1F3F5] hover:border-[#B6C0CE]'
                 : 'border-[#ECEEF2] dark:border-[#20242D] text-[#94A3B8] dark:text-[#64748B] bg-[#FAFBFD] dark:bg-[#16191F] opacity-65 cursor-not-allowed'

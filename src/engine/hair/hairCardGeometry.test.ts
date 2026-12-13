@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { DEFAULT_CHARACTER_CONFIG } from '../../core/catalog';
 import { ModularCharacterAssembly } from '../characterBuilder';
 import { createHairCardGeometry } from './hairCardGeometry';
-import { ensureMakeHumanTestProvider } from '../styles/makehuman/testProvider';
+import { ensureLowPolyResTestProvider } from '../styles/lowpolyres/testProvider';
+import { ensureMpfb2TestProvider } from '../styles/mpfb2/testProvider';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 function assertFinite(geometry: THREE.BufferGeometry, label: string): void {
   const positions = geometry.attributes.position;
@@ -96,6 +98,7 @@ test('hair card camber produces sculpted 3D volume instead of a flat paper plane
 
 test('HQ hairstyles expose layered alpha-tested cards and never outline a bald smooth cap', () => {
   const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  config.mhpacks.enabled = false;
   config.hair.style = 'short_crop';
   config.hair.bangs = 'none';
   config.hair.flyaways = 0;
