@@ -570,6 +570,7 @@ export interface ExportOptions {
   includeRig: boolean;
   includeAnimations: boolean;
   includeTextures: boolean;
+  includeMorphTargets?: boolean;
   mergeMeshes: boolean;
   consolidateMaterials: boolean;
   scale: number;

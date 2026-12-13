@@ -6,6 +6,7 @@ import { Mpfb2RigPreset } from '../../types/character';
 import { validateSkinAttributes } from '../anatomy/skinWeights';
 import { evaluateLoadedCinevvaClipOnRig } from '../animation/cinevva';
 import { ModularCharacterAssembly } from '../characterBuilder';
+import { buildConfigMorphDeltas, prepareExportScene } from '../exporters';
 import { evaluateRigPose, getExtraArmOutward, resetRigToRestPose } from '../rigSystem';
 import {
   buildSurfaceAccel,
@@ -561,5 +562,66 @@ test('MakeHuman BVH poses retarget cleanly onto both MPFB2 (all presets) and Low
     } finally {
       rig.skeletonHelper.dispose();
     }
+  }
+});
+
+test('exported GLB scene carries config morph deltas as body blendshapes', () => {
+  const cat = getMhPackCatalogSync()!;
+  const morphTarget =
+    cat.targets.find((t) => t.subdir === 'animal' || t.subdir === 'nose') ?? cat.targets[0];
+  assert.ok(morphTarget, 'expected at least one mhpack morph target');
+  const cfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  cfg.artStyle = 'mpfb2';
+  cfg.body.gender = 'feminine';
+  cfg.mpfb2.breastCupSize = 0.8;
+  cfg.mhpacks.morphTargets = { [morphTarget.id]: 0.7 };
+
+  const deltas = buildConfigMorphDeltas(cfg);
+  const cup = deltas.find((d) => d.name === 'breastCupSize');
+  assert.ok(cup, 'expected breastCupSize morph delta');
+  assert.equal(cup.influence, 0.8);
+  assert.ok(
+    deltas.some((d) => d.influence === 0.7),
+    'expected mhpack morph target delta with influence 0.7'
+  );
+  let maxDelta = 0;
+  for (const v of cup.delta) maxDelta = Math.max(maxDelta, Math.abs(v));
+  assert.ok(maxDelta > 0.001, `breastCupSize delta too small (${maxDelta})`);
+
+  const assembly = new ModularCharacterAssembly(cfg, false);
+  try {
+    const { scene } = prepareExportScene(
+      assembly.rig.root,
+      {
+        format: 'glb',
+        targetEngine: 'generic',
+        includeRig: true,
+        includeAnimations: false,
+        includeTextures: false,
+        mergeMeshes: false,
+        consolidateMaterials: false,
+        scale: 1,
+        lodLevel: 'high',
+        optimizeGeometry: false,
+        pngTransparent: false,
+        pngResolution: 1024,
+        fileName: 'morph-test',
+      },
+      deltas
+    );
+    let body: THREE.SkinnedMesh | null = null;
+    scene.traverse((obj) => {
+      if (obj.name === 'MPFB2_Body' && obj instanceof THREE.SkinnedMesh) body = obj;
+    });
+    assert.ok(body, 'expected MPFB2_Body in export scene');
+    const morphPositions = (body as THREE.SkinnedMesh).geometry.morphAttributes.position;
+    assert.ok(morphPositions, 'expected morphAttributes.position on exported body geometry');
+    assert.equal(morphPositions.length, deltas.length);
+    assert.ok(
+      (body as THREE.SkinnedMesh).morphTargetInfluences?.includes(0.8),
+      'expected morphTargetInfluences to include breastCupSize influence'
+    );
+  } finally {
+    assembly.dispose();
   }
 });

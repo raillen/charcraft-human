@@ -10,6 +10,163 @@ import { getPoseCollisionSettings } from './anatomy/poseCollision';
 import { MaterialSpec } from './shaderSystem';
 import { generateFacialAtlasCanvas } from './textureGenerator';
 import { disposeClonedMaterials } from './dispose';
+import { getBakedMpfb2Body } from './styles/mpfb2/morph';
+import { getBakedBody } from './styles/lowpolyres/morph';
+
+export interface BodyMorphDelta {
+  name: string;
+  /** Per-render-vertex position deltas (full strength), matching the body geometry. */
+  delta: Float32Array;
+  influence: number;
+}
+
+const MPFB2_MORPH_PARAMS = [
+  'ancestryAfrican',
+  'ancestryAsian',
+  'ancestryCaucasian',
+  'proportions',
+  'breastCupSize',
+  'breastFirmness',
+  'asymmetry',
+] as const;
+
+function bakeBodyPositions(config: CharacterConfig): Float32Array | null {
+  try {
+    if (config.artStyle === 'mpfb2') return getBakedMpfb2Body(config).positions;
+    if (config.artStyle === 'lowpolyres') return getBakedBody(config).positions;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function maxAbsDelta(delta: Float32Array): number {
+  let m = 0;
+  for (let i = 0; i < delta.length; i++) {
+    const a = Math.abs(delta[i]);
+    if (a > m) m = a;
+  }
+  return m;
+}
+
+/**
+ * Builds full-strength blendshape deltas for every morph that is active in the
+ * config: MPFB2 scalar params (delta vs param=0, normalized by param value) and
+ * MakeHuman pack morph targets (delta between weight 1 and weight 0).
+ * Returns [] when body data is unavailable (not loaded yet / proxy body).
+ */
+export function buildConfigMorphDeltas(config: CharacterConfig): BodyMorphDelta[] {
+  if (config.mhpacks.enabled && config.mhpacks.proxyId) return [];
+  const base = bakeBodyPositions(config);
+  if (!base) return [];
+  const out: BodyMorphDelta[] = [];
+
+  const pushDelta = (name: string, altPositions: Float32Array, scale: number, influence: number) => {
+    if (altPositions.length !== base.length || scale === 0) return;
+    const delta = new Float32Array(base.length);
+    for (let i = 0; i < base.length; i++) delta[i] = (base[i] - altPositions[i]) / scale;
+    if (maxAbsDelta(delta) < 1e-6) return;
+    out.push({ name, delta, influence });
+  };
+
+  if (config.artStyle === 'mpfb2') {
+    for (const param of MPFB2_MORPH_PARAMS) {
+      const value = config.mpfb2[param];
+      if (!value || Math.abs(value) < 1e-4) continue;
+      const alt = structuredClone(config);
+      alt.mpfb2[param] = 0;
+      const altPos = bakeBodyPositions(alt);
+      if (altPos) pushDelta(param, altPos, value, value);
+      if (out.length >= 24) return out;
+    }
+  }
+
+  if (config.mhpacks.enabled) {
+    for (const [targetId, weight] of Object.entries(config.mhpacks.morphTargets ?? {})) {
+      if (!weight || Math.abs(weight) < 1e-4) continue;
+      const alt1 = structuredClone(config);
+      alt1.mhpacks.morphTargets = { ...alt1.mhpacks.morphTargets, [targetId]: 1 };
+      const alt0 = structuredClone(config);
+      const rest = { ...(alt0.mhpacks.morphTargets ?? {}) };
+      delete rest[targetId];
+      alt0.mhpacks.morphTargets = rest;
+      const pos1 = bakeBodyPositions(alt1);
+      const pos0 = bakeBodyPositions(alt0);
+      if (!pos1 || !pos0 || pos1.length !== pos0.length) continue;
+      const delta = new Float32Array(pos1.length);
+      for (let i = 0; i < pos1.length; i++) delta[i] = pos1[i] - pos0[i];
+      if (maxAbsDelta(delta) < 1e-6) continue;
+      out.push({ name: targetId.split('/').pop() ?? targetId, delta, influence: weight });
+      if (out.length >= 24) return out;
+    }
+  }
+  return out;
+}
+
+const bumpNormalCache = new Map<string, THREE.CanvasTexture>();
+
+/** Converts a bump (height) texture to a tangent-space normal map texture (browser only). */
+function bumpTextureToNormal(tex: THREE.Texture, bumpScale: number): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const cached = bumpNormalCache.get(tex.uuid);
+  if (cached) return cached;
+  const image = tex.image as { width?: number; height?: number } | undefined;
+  const w = image?.width ?? 0;
+  const h = image?.height ?? 0;
+  if (!w || !h) return null;
+  try {
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = w;
+    srcCanvas.height = h;
+    const sctx = srcCanvas.getContext('2d');
+    if (!sctx) return null;
+    sctx.drawImage(tex.image as CanvasImageSource, 0, 0);
+    const src = sctx.getImageData(0, 0, w, h).data;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = w;
+    outCanvas.height = h;
+    const octx = outCanvas.getContext('2d');
+    if (!octx) return null;
+    const outImg = octx.createImageData(w, h);
+    const strength = THREE.MathUtils.clamp(Math.abs(bumpScale) * 120, 0.4, 3);
+    const lum = (x: number, y: number): number => {
+      const cx = Math.min(w - 1, Math.max(0, x));
+      const cy = Math.min(h - 1, Math.max(0, y));
+      const i = (cy * w + cx) * 4;
+      return (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255;
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
+        const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+        let nx = -dx;
+        let ny = dy;
+        let nz = 1;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len;
+        ny /= len;
+        nz /= len;
+        const o = (y * w + x) * 4;
+        outImg.data[o] = (nx * 0.5 + 0.5) * 255;
+        outImg.data[o + 1] = (ny * 0.5 + 0.5) * 255;
+        outImg.data[o + 2] = (nz * 0.5 + 0.5) * 255;
+        outImg.data[o + 3] = 255;
+      }
+    }
+    octx.putImageData(outImg, 0, 0);
+    const result = new THREE.CanvasTexture(outCanvas);
+    result.colorSpace = THREE.NoColorSpace;
+    if (bumpNormalCache.size >= 32) {
+      const oldest = bumpNormalCache.keys().next().value as string;
+      bumpNormalCache.get(oldest)?.dispose();
+      bumpNormalCache.delete(oldest);
+    }
+    bumpNormalCache.set(tex.uuid, result);
+    return result;
+  } catch {
+    return null;
+  }
+}
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -30,7 +187,8 @@ function triggerDownload(blob: Blob, filename: string): void {
  */
 export function prepareExportScene(
   root: THREE.Group,
-  options: ExportOptions
+  options: ExportOptions,
+  morphs?: BodyMorphDelta[]
 ): { scene: THREE.Group; convertedCustomShaders: boolean } {
   root.updateMatrixWorld(true);
 
@@ -74,7 +232,15 @@ export function prepareExportScene(
 
         const colorHex = spec?.color ?? '#CCCCCC';
         const map = options.includeTextures ? spec?.map ?? null : null;
-        const normalMap = options.includeTextures ? spec?.normalMap ?? null : null;
+        let normalMap = options.includeTextures ? spec?.normalMap ?? null : null;
+        let convertedBumpNormal = false;
+        if (!normalMap && options.includeTextures && spec?.bumpMap) {
+          const converted = bumpTextureToNormal(spec.bumpMap, spec.bumpScale ?? 1);
+          if (converted) {
+            normalMap = converted;
+            convertedBumpNormal = true;
+          }
+        }
         const roughness = spec?.roughness ?? 0.68;
         const metalness = spec?.metalness ?? 0.05;
 
@@ -105,6 +271,14 @@ export function prepareExportScene(
           return std;
         }
 
+        if (convertedBumpNormal && !isCustom && options.includeTextures) {
+          const cloned = (m as THREE.MeshStandardMaterial).clone();
+          cloned.normalMap = normalMap;
+          cloned.bumpMap = null;
+          cloned.normalScale = new THREE.Vector2(spec?.normalScale ?? 1, spec?.normalScale ?? 1);
+          cloned.needsUpdate = true;
+          return cloned;
+        }
         if (isCustom || !options.includeTextures) {
           return new THREE.MeshStandardMaterial({
             color: map ? new THREE.Color('#ffffff') : new THREE.Color(colorHex),
@@ -129,6 +303,24 @@ export function prepareExportScene(
         obj.material = obj.material.map(convertMat);
       } else {
         obj.material = convertMat(obj.material);
+      }
+
+      // Blendshapes (GLB/GLTF only): attach config morph deltas to the body
+      // mesh. Skipped when meshes will be merged into one static mesh.
+      if (
+        morphs &&
+        morphs.length > 0 &&
+        (obj.name === 'MPFB2_Body' || obj.name === 'LowPolyRes_Body') &&
+        !(options.mergeMeshes && !options.includeRig) &&
+        obj.geometry.attributes.position.count === morphs[0].delta.length / 3
+      ) {
+        const geo = obj.geometry.clone();
+        geo.morphAttributes.position = morphs.map(
+          (m) => new THREE.BufferAttribute(m.delta, 3)
+        );
+        (obj as THREE.Mesh).geometry = geo;
+        obj.morphTargetDictionary = Object.fromEntries(morphs.map((m, i) => [m.name, i]));
+        obj.morphTargetInfluences = morphs.map((m) => m.influence);
       }
 
       // Optional LOD vertex quantization / simplification for static low/medium LOD exports
@@ -273,7 +465,11 @@ export async function exportCharacterAsset(params: {
     return { success: true, message: `Screenshot PNG exportado como ${safeBase}.png.` };
   }
 
-  const { scene: exportScene, convertedCustomShaders } = prepareExportScene(rig.root, options);
+  const morphs =
+    (options.format === 'glb' || options.format === 'gltf') && options.includeMorphTargets !== false
+      ? buildConfigMorphDeltas(config)
+      : undefined;
+  const { scene: exportScene, convertedCustomShaders } = prepareExportScene(rig.root, options, morphs);
 
   if (options.format === 'obj') {
     const exporter = new OBJExporter();
