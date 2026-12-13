@@ -14,7 +14,14 @@ Lista viva de pendências. Itens marcados como **PENDENTE** não são o foco atu
 - [x] F2: capability routing — decisões de geometria blocky consultam `StyleRules.blocky`.
 - [x] F3 (MakeHuman clássico preservado como `lowpolyres`): base hm08 de 13,3k vértices + 24 targets macro CC0 (`assets/makehuman`) + escultura procedural mantidos em `engine/styles/lowpolyres/` com preset `preset_lowpolyres` e migração de `artStyle: 'makehuman'` → `'lowpolyres'`.
 - [x] F4 (migração `mpfb2`): novo estilo padrão em `engine/styles/mpfb2/` usando dados CC0 de `public/assets/mpfb2/` — loader assíncrono com cache e descompressão `.target.gz`, subdivisão Catmull-Clark nível 1 opcional (53.514 vértices soldados / 107.024 triângulos), `macroStack.ts` (`macro.json` + ancestria africana/asiática/caucasiana, proporções, copa/firmeza mamária e faixa `'baby'`), `targetMapping.ts` (~200 alvos anatômicos, cabeças, expressões e assimetria), texturas até 2048 px com máscaras anatômicas (`sss.png`, `mpfb_*.jpg`), 4 presets de rig (`default`, `game_engine`, `game_engine_with_breast`, `mixamo`) com pesos interpolados na subdivisão e controles namespaced em `config.mpfb2`.
-- [ ] F4.1: exportar blendshapes/targets opcionais diretamente para glTF/GLB e code-splitting do módulo `lowpolyres` para reduzir o bundle JS principal.
+- [x] F4.1: blendshapes opcionais no GLB (deltas dos morphs ativos: parâmetros MPFB2 + targets mhpacks, com influences) e code-split do `lowpolyres` — assets movidos para `public/assets/lowpolyres/` com fetch sob demanda (chunk principal 8,8 MB → 1,7 MB). Conversão bump→normal map na exportação incluída.
+
+## Fase 7 — Performance e exportação
+
+- [x] LOD real de exportação: decimação por clustering (médio 8 mm / baixo 16 mm) com médias de skin weights e deltas de morph por cluster; malhas skinned inclusas.
+- [x] Bump→normal map na exportação glTF (gradiente Sobel da altura, cacheado).
+- [ ] Atlas de materiais por UV-remap (consolidação por material idêntico já existe; atlas de verdade exigiria remapeamento por malha).
+- [ ] Validação round-trip manual em Blender/Godot (GLB com morphs/skinning é validado em teste Node via GLTFExporter; abertura nas engines é manual).
 
 ## Pendente — Corpo (rosto, pescoço, braços, mãos, tronco/torso)
 

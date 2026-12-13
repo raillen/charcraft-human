@@ -1853,7 +1853,10 @@ export function resolvePosedGarmentClearance(
           }
         };
 
-        for (let vi = 0; vi < vCount; vi++) {
+        // Stride-2 sampling: pushes are smoothed over adjacency afterwards, so
+        // evaluating every second vertex captures the same crease violations
+        // at roughly half the closest-surface query cost.
+        for (let vi = 0; vi < vCount; vi += 2) {
           const o = vi * 3;
           const gx = posedPos[o];
           const gy = posedPos[o + 1];
@@ -1907,9 +1910,10 @@ export function resolvePosedGarmentClearance(
           recordBindPush(vi, hit.nx * lift, hit.ny * lift, hit.nz * lift);
         }
 
-        // Also check coarse triangle centroids in posed space
+        // Also check coarse triangle centroids in posed space (stride 2;
+        // adjacent triangles share the smoothed push field)
         const cTris = layer.compactTriangles;
-        for (let ti = 0; ti < cTris.length; ti += 3) {
+        for (let ti = 0; ti < cTris.length; ti += 6) {
           const i0 = cTris[ti];
           const i1 = cTris[ti + 1];
           const i2 = cTris[ti + 2];

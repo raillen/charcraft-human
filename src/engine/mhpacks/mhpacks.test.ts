@@ -7,6 +7,7 @@ import { validateSkinAttributes } from '../anatomy/skinWeights';
 import { evaluateLoadedCinevvaClipOnRig } from '../animation/cinevva';
 import { ModularCharacterAssembly } from '../characterBuilder';
 import { buildConfigMorphDeltas, prepareExportScene } from '../exporters';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { evaluateRigPose, getExtraArmOutward, resetRigToRestPose } from '../rigSystem';
 import {
   buildSurfaceAccel,
@@ -565,7 +566,7 @@ test('MakeHuman BVH poses retarget cleanly onto both MPFB2 (all presets) and Low
   }
 });
 
-test('exported GLB scene carries config morph deltas as body blendshapes', () => {
+test('exported GLB scene carries config morph deltas as body blendshapes', async () => {
   const cat = getMhPackCatalogSync()!;
   const morphTarget =
     cat.targets.find((t) => t.subdir === 'animal' || t.subdir === 'nose') ?? cat.targets[0];
@@ -621,6 +622,38 @@ test('exported GLB scene carries config morph deltas as body blendshapes', () =>
       (body as THREE.SkinnedMesh).morphTargetInfluences?.includes(0.8),
       'expected morphTargetInfluences to include breastCupSize influence'
     );
+
+    // Round-trip-lite: exported glTF JSON actually carries the morph targets.
+    if (typeof (globalThis as { FileReader?: unknown }).FileReader === 'undefined') {
+      class FileReaderShim {
+        result: unknown = null;
+        onloadend: (() => void) | null = null;
+        readAsArrayBuffer(blob: Blob): void {
+          void blob.arrayBuffer().then((ab) => {
+            this.result = ab;
+            this.onloadend?.();
+          });
+        }
+        readAsDataURL(blob: Blob): void {
+          void blob.arrayBuffer().then((ab) => {
+            const b64 = Buffer.from(ab).toString('base64');
+            this.result = `data:${blob.type};base64,${b64}`;
+            this.onloadend?.();
+          });
+        }
+      }
+      (globalThis as { FileReader?: unknown }).FileReader = FileReaderShim;
+    }
+    const gltfJson = (await new Promise<unknown>((resolve, reject) => {
+      new GLTFExporter().parse(
+        scene,
+        (result) => resolve(result),
+        (err) => reject(err),
+        { binary: false }
+      );
+    })) as { meshes?: Array<{ extras?: { targetNames?: string[] } }> };
+    const targetNames = (gltfJson.meshes ?? []).flatMap((m) => m.extras?.targetNames ?? []);
+    assert.ok(targetNames.includes('breastCupSize'), `expected breastCupSize in GLB targetNames (got ${targetNames.join(',')})`);
   } finally {
     assembly.dispose();
   }
