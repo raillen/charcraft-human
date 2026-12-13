@@ -1765,6 +1765,47 @@ export function resolvePosedGarmentClearance(
       rig.shinL.rotation.set(1.55, 0, 0);
       rig.shinR.rotation.set(1.55, 0, 0);
     },
+    // 10. Run contact phase (front leg planted bent, trail leg extended, arms cocked)
+    () => {
+      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0.18, -0.18, 0);
+      rig.chest.rotation.set(0.08, -0.12, 0);
+      rig.upperArmL.rotation.set(0.85, 0, 0.22);
+      rig.upperArmR.rotation.set(-0.95, 0, -0.22);
+      rig.forearmL.rotation.set(-1.35, 0, 0);
+      rig.forearmR.rotation.set(-1.05, 0, 0);
+      rig.thighL.rotation.set(-0.85, 0, 0.04);
+      rig.thighR.rotation.set(0.72, 0, -0.04);
+      rig.shinL.rotation.set(0.55, 0, 0);
+      rig.shinR.rotation.set(1.85, 0, 0);
+    },
+    // 11. Run flight phase (both knees folding, one heel kicking up behind)
+    () => {
+      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0.20, 0.16, 0);
+      rig.chest.rotation.set(0.10, 0.10, 0);
+      rig.upperArmL.rotation.set(-0.95, 0, 0.22);
+      rig.upperArmR.rotation.set(0.80, 0, -0.22);
+      rig.forearmL.rotation.set(-1.10, 0, 0);
+      rig.forearmR.rotation.set(-1.40, 0, 0);
+      rig.thighL.rotation.set(0.55, 0, 0.04);
+      rig.thighR.rotation.set(-0.95, 0, -0.04);
+      rig.shinL.rotation.set(1.95, 0, 0);
+      rig.shinR.rotation.set(0.45, 0, 0);
+    },
+    // 12. Walk passing phase (swing leg knee bent mid-pass, stance leg straight)
+    () => {
+      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0.06, 0.10, 0);
+      rig.upperArmL.rotation.set(-0.45, 0, 0.16);
+      rig.upperArmR.rotation.set(0.40, 0, -0.16);
+      rig.forearmL.rotation.set(-0.35, 0, 0);
+      rig.forearmR.rotation.set(-0.30, 0, 0);
+      rig.thighL.rotation.set(-0.15, 0, 0.03);
+      rig.thighR.rotation.set(0.38, 0, -0.03);
+      rig.shinL.rotation.set(0.95, 0, 0);
+      rig.shinR.rotation.set(0.08, 0, 0);
+    },
   ];
 
   try {
@@ -2064,18 +2105,17 @@ export function computeConservativeGarmentOcclusion(
       // Dresses/suits share the inconsistent-winding problem in inferred occlusion
       // (bodice panels face inward), so they use unsigned proximity + depth cap.
       const dressLike = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
-      if (!isExplicit && !dressLike) {
+      if (!isExplicit) {
         if (orientDot < 0.45) continue;
         if (signedBodyToCloth > 0.0015 || signedBodyToCloth < maxInnerDepth) continue;
       }
-      if (!isExplicit && dressLike && hit.distSq > 0.110 * 0.110) continue;
 
       // Strictly require orthogonal interior projection onto the cloth triangle so bare neck/arm
       // vertices outside a collar, sleeve, or hem edge can never match via clamped border distance.
       // Author deletes on coarse meshes (pants/shoes) legitimately clamp up to ~12mm past a
       // triangle edge, so explicit verts get the wider tangent allowance.
       const tangentDistSq = Math.max(0, hit.distSq - signedBodyToCloth * signedBodyToCloth);
-      const maxTangentMm = isExplicit ? 0.020 : dressLike ? 0.016 : 0.008;
+      const maxTangentMm = isExplicit ? 0.020 : dressLike || layer.mhSlot === 'bottom' ? 0.016 : 0.008;
       if (tangentDistSq > maxTangentMm * maxTangentMm) continue;
 
       if (bSurfDist) {
@@ -2087,7 +2127,7 @@ export function computeConservativeGarmentOcclusion(
         // garment); inferred occlusion keeps the stricter 26mm collar/cuff guard.
         // This keeps neck/cuff skin that legitimately exits openings from being
         // erased into white holes at collars and sleeve hems.
-        const minSurfDist = isExplicit ? 0.004 : dressLike ? 0.020 : 0.026;
+        const minSurfDist = isExplicit ? 0.004 : dressLike ? 0.020 : layer.mhSlot === 'bottom' ? 0.018 : 0.026;
         if (surfDist < minSurfDist) continue;
       } else if (!isExplicit) {
         continue;
@@ -2112,7 +2152,8 @@ export function buildBodySurfaceAccel(surface: Hm08BodySurface): SurfaceAccel {
 function subdivideGarmentOnce(
   obj: ParsedObjMesh,
   compactPos: Float32Array,
-  weightMaps: ReadonlyArray<Map<number, number>>
+  weightMaps: ReadonlyArray<Map<number, number>>,
+  shouldSubdivide?: (a: number, b: number, c: number) => boolean
 ): { obj: ParsedObjMesh; compactPos: Float32Array; weightMaps: Array<Map<number, number>> } {
   const cTris = obj.compactTriangles;
   const rIdx = obj.indices;
@@ -2168,10 +2209,18 @@ function subdivideGarmentOnce(
   };
 
   const newCTris = new Uint32Array(cTris.length * 4);
+  let compactOutCount = 0;
   for (let i = 0, outI = 0; i < cTris.length; i += 3) {
     const a = cTris[i];
     const b = cTris[i + 1];
     const c = cTris[i + 2];
+    if (shouldSubdivide && !shouldSubdivide(a, b, c)) {
+      newCTris[outI++] = a;
+      newCTris[outI++] = b;
+      newCTris[outI++] = c;
+      compactOutCount = outI;
+      continue;
+    }
     const ab = getCompactMid(a, b);
     const bc = getCompactMid(b, c);
     const ca = getCompactMid(c, a);
@@ -2187,13 +2236,23 @@ function subdivideGarmentOnce(
     newCTris[outI++] = ab;
     newCTris[outI++] = bc;
     newCTris[outI++] = ca;
+    compactOutCount = outI;
   }
+  const finalCTris = compactOutCount === newCTris.length ? newCTris : newCTris.slice(0, compactOutCount);
 
   const newRIdx = new Uint32Array(rIdx.length * 4);
+  let renderOutCount = 0;
   for (let i = 0, outI = 0; i < rIdx.length; i += 3) {
     const ra = rIdx[i];
     const rb = rIdx[i + 1];
     const rc = rIdx[i + 2];
+    if (shouldSubdivide && !shouldSubdivide(r2c[ra], r2c[rb], r2c[rc])) {
+      newRIdx[outI++] = ra;
+      newRIdx[outI++] = rb;
+      newRIdx[outI++] = rc;
+      renderOutCount = outI;
+      continue;
+    }
     const rab = getRenderMid(ra, rb);
     const rbc = getRenderMid(rb, rc);
     const rca = getRenderMid(rc, ra);
@@ -2209,7 +2268,9 @@ function subdivideGarmentOnce(
     newRIdx[outI++] = rab;
     newRIdx[outI++] = rbc;
     newRIdx[outI++] = rca;
+    renderOutCount = outI;
   }
+  const finalRIdx = renderOutCount === newRIdx.length ? newRIdx : newRIdx.slice(0, renderOutCount);
 
   const nextPos = new Float32Array(newCPos);
   return {
@@ -2218,11 +2279,11 @@ function subdivideGarmentOnce(
     obj: {
       compactVertexCount: nextPos.length / 3,
       compactBasePositions: nextPos,
-      compactTriangles: newCTris,
+      compactTriangles: finalCTris,
       renderVertexCount: newR2c.length,
       renderToCompact: new Int32Array(newR2c),
       uvs: new Float32Array(newUvs),
-      indices: newRIdx,
+      indices: finalRIdx,
     },
   };
 }
@@ -2264,5 +2325,6 @@ export function refineCoarseGarmentMesh(
     curPos = next.compactPos;
     curMaps = next.weightMaps;
   }
+
   return { obj: curObj, compactPos: curPos, mhcloMaps: curMaps };
 }
