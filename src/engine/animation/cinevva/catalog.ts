@@ -66,7 +66,13 @@ export function listCinevvaClips(filter: { group?: string; kind?: CinevvaClipKin
   );
 }
 
-export const CINEVVA_DEFAULT_BASE_URL = '/assets/animations';
+function resolveCinevvaBaseUrl(): string {
+  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
+  return `${normalized}assets/animations`;
+}
+
+export const CINEVVA_DEFAULT_BASE_URL = resolveCinevvaBaseUrl();
 
 export async function loadCinevvaCatalogBrowser(baseUrl = CINEVVA_DEFAULT_BASE_URL): Promise<CinevvaClipInfo[]> {
   const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/manifest.json`);
