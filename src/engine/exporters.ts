@@ -168,6 +168,144 @@ function bumpTextureToNormal(tex: THREE.Texture, bumpScale: number): THREE.Canva
   }
 }
 
+/**
+ * Vertex-clustering decimation for LOD exports: vertices sharing a grid cell
+ * collapse to the cell representative; skin weights and morph deltas are
+ * cluster-averaged so skinned/morphed meshes stay valid at lower density.
+ */
+function decimateGeometryByClustering(geo: THREE.BufferGeometry, cellSize: number): THREE.BufferGeometry {
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count === 0) return geo;
+  geo.computeBoundingSphere();
+  const size = geo.boundingSphere ? geo.boundingSphere.radius * 2 : 0;
+  if (size < cellSize * 4) return geo;
+
+  const vCount = posAttr.count;
+  const clusterOf = new Int32Array(vCount);
+  const clusterByKey = new Map<string, number>();
+  const repVerts: number[] = [];
+  const pos = posAttr.array as Float32Array;
+
+  const skinIndexAttr = geo.attributes.skinIndex as THREE.BufferAttribute | undefined;
+  const skinWeightAttr = geo.attributes.skinWeight as THREE.BufferAttribute | undefined;
+  const hasSkin = Boolean(skinIndexAttr && skinWeightAttr);
+  const skinSums: Array<Map<number, number>> = [];
+  const skinCounts: number[] = [];
+
+  const morphAttrs = (geo.morphAttributes.position ?? []) as THREE.BufferAttribute[];
+  const morphSums = morphAttrs.map(() => new Float64Array(Math.max(3, vCount * 3)));
+  const morphCounts: number[] = [];
+
+  for (let vi = 0; vi < vCount; vi++) {
+    const x = pos[vi * 3];
+    const y = pos[vi * 3 + 1];
+    const z = pos[vi * 3 + 2];
+    const key = `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
+    let cid = clusterByKey.get(key);
+    if (cid === undefined) {
+      cid = repVerts.length;
+      clusterByKey.set(key, cid);
+      repVerts.push(vi);
+      if (hasSkin) {
+        skinSums.push(new Map());
+        skinCounts.push(0);
+        morphCounts.push(0);
+      }
+    }
+    clusterOf[vi] = cid;
+    if (hasSkin) {
+      const sums = skinSums[cid];
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeightAttr!.getComponent(vi, k);
+        if (w <= 0) continue;
+        const bone = skinIndexAttr!.getComponent(vi, k);
+        sums.set(bone, (sums.get(bone) ?? 0) + w);
+      }
+      skinCounts[cid]++;
+      morphAttrs.forEach((attr, mi) => {
+        const o = cid * 3;
+        morphSums[mi][o] += attr.getX(vi);
+        morphSums[mi][o + 1] += attr.getY(vi);
+        morphSums[mi][o + 2] += attr.getZ(vi);
+      });
+      morphCounts[cid]++;
+    }
+  }
+
+  const clusterCount = repVerts.length;
+  if (clusterCount >= vCount) return geo;
+
+  const index = geo.index;
+  const triCount = index ? index.count / 3 : Math.floor(vCount / 3);
+  const newIndex: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const ia = index ? index.getX(t * 3) : t * 3;
+    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const a = clusterOf[ia];
+    const b = clusterOf[ib];
+    const c = clusterOf[ic];
+    if (a === b || b === c || a === c) continue;
+    newIndex.push(a, b, c);
+  }
+  if (newIndex.length === 0) return geo;
+
+  const out = new THREE.BufferGeometry();
+  const newPos = new Float32Array(clusterCount * 3);
+  const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
+  const newUv = uvAttr ? new Float32Array(clusterCount * 2) : null;
+  for (let cid = 0; cid < clusterCount; cid++) {
+    const vi = repVerts[cid];
+    newPos[cid * 3] = pos[vi * 3];
+    newPos[cid * 3 + 1] = pos[vi * 3 + 1];
+    newPos[cid * 3 + 2] = pos[vi * 3 + 2];
+    if (newUv && uvAttr) {
+      newUv[cid * 2] = uvAttr.getX(vi);
+      newUv[cid * 2 + 1] = uvAttr.getY(vi);
+    }
+  }
+  out.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
+  if (newUv) out.setAttribute('uv', new THREE.BufferAttribute(newUv, 2));
+  out.setIndex(newIndex);
+
+  if (hasSkin) {
+    const skinIndex = new Uint16Array(clusterCount * 4);
+    const skinWeight = new Float32Array(clusterCount * 4);
+    for (let cid = 0; cid < clusterCount; cid++) {
+      const entries = [...skinSums[cid].entries()]
+        .filter(([, w]) => w > 1e-6)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4);
+      let sum = 0;
+      for (const [, w] of entries) sum += w;
+      for (let k = 0; k < 4; k++) {
+        const e = entries[k];
+        skinIndex[cid * 4 + k] = e ? e[0] : (entries[0]?.[0] ?? 0);
+        skinWeight[cid * 4 + k] = e && sum > 0 ? e[1] / sum : 0;
+      }
+      if (entries.length === 0) skinWeight[cid * 4] = 1;
+    }
+    out.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+    out.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+  }
+
+  if (morphAttrs.length > 0 && hasSkin) {
+    out.morphAttributes.position = morphAttrs.map((_, mi) => {
+      const arr = new Float32Array(clusterCount * 3);
+      for (let cid = 0; cid < clusterCount; cid++) {
+        const n = Math.max(1, morphCounts[cid] ?? 1);
+        arr[cid * 3] = morphSums[mi][cid * 3] / n;
+        arr[cid * 3 + 1] = morphSums[mi][cid * 3 + 1] / n;
+        arr[cid * 3 + 2] = morphSums[mi][cid * 3 + 2] / n;
+      }
+      return new THREE.BufferAttribute(arr, 3);
+    });
+  }
+
+  out.computeVertexNormals();
+  return out;
+}
+
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -323,15 +461,11 @@ export function prepareExportScene(
         obj.morphTargetInfluences = morphs.map((m) => m.influence);
       }
 
-      // Optional LOD vertex quantization / simplification for static low/medium LOD exports
-      // Preserve skinIndex/skinWeight intact on SkinnedMesh exports
-      if (options.optimizeGeometry && options.lodLevel !== 'high' && !(obj instanceof THREE.SkinnedMesh)) {
-        const tolerance = options.lodLevel === 'low' ? 0.012 : 0.004;
-        const nonIdx = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
-        const welded = BufferGeometryUtils.mergeVertices(nonIdx, tolerance);
-        welded.computeVertexNormals();
-        nonIdx.dispose();
-        obj.geometry = welded;
+      // Optional LOD decimation for medium/low exports (skinned-safe:
+      // skin weights and morph deltas are cluster-averaged).
+      if (options.optimizeGeometry && options.lodLevel !== 'high') {
+        const cellSize = options.lodLevel === 'low' ? 0.016 : 0.008;
+        obj.geometry = decimateGeometryByClustering(obj.geometry, cellSize);
       }
     }
   });

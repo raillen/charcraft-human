@@ -625,3 +625,50 @@ test('exported GLB scene carries config morph deltas as body blendshapes', () =>
     assembly.dispose();
   }
 });
+
+test('low LOD export decimates the skinned body and keeps skinning valid', () => {
+  const cfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  cfg.artStyle = 'mpfb2';
+  const assembly = new ModularCharacterAssembly(cfg, false);
+  try {
+    const baseOptions = {
+      format: 'glb' as const,
+      targetEngine: 'generic' as const,
+      includeRig: true,
+      includeAnimations: false,
+      includeTextures: false,
+      mergeMeshes: false,
+      consolidateMaterials: false,
+      scale: 1,
+      optimizeGeometry: true,
+      pngTransparent: false,
+      pngResolution: 1024 as const,
+      fileName: 'lod-test',
+    };
+    const findBody = (scene: THREE.Object3D): THREE.SkinnedMesh | null => {
+      let found: THREE.SkinnedMesh | null = null;
+      scene.traverse((obj) => {
+        if (obj.name === 'MPFB2_Body' && obj instanceof THREE.SkinnedMesh) found = obj;
+      });
+      return found;
+    };
+    const high = prepareExportScene(assembly.rig.root, { ...baseOptions, lodLevel: 'high' });
+    const highBody = findBody(high.scene);
+    assert.ok(highBody, 'expected MPFB2_Body in high export');
+    const highTris = (highBody as THREE.SkinnedMesh).geometry.index!.count / 3;
+
+    const low = prepareExportScene(assembly.rig.root, { ...baseOptions, lodLevel: 'low' });
+    const lowBody = findBody(low.scene);
+    assert.ok(lowBody, 'expected MPFB2_Body in low export');
+    const lowGeo = (lowBody as THREE.SkinnedMesh).geometry;
+    const lowTris = lowGeo.index!.count / 3;
+    assert.ok(
+      lowTris < highTris * 0.7,
+      `expected low LOD to cut triangles substantially (${lowTris} vs ${highTris})`
+    );
+    const skinCheck = validateSkinAttributes(lowGeo, assembly.rig.allBones.length);
+    assert.equal(skinCheck.valid, true, `low LOD skinning invalid: ${skinCheck.reason ?? ''}`);
+  } finally {
+    assembly.dispose();
+  }
+});
