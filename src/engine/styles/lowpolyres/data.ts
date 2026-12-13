@@ -3,38 +3,83 @@
  * Source: github.com/makehumancommunity/makehuman (makehuman/data), explicitly
  * released as CC0 (see asset headers). Parsed once and cached.
  *
- * Browser loads through vite ?raw globs; node tests inject a raw provider
- * (see setRawProvider) so no node builtin is imported in client code.
+ * Browser loads the raw texts on demand from `public/assets/lowpolyres/`
+ * (see loadLowPolyResAssets) so they stay out of the main JS chunk; node
+ * tests inject a raw provider (see setRawProvider) so no node builtin is
+ * imported in client code.
  */
-const isNode = typeof process !== 'undefined' && !!process.versions?.node;
-const baseGlob = isNode
-  ? null
-  : (import.meta.glob('../../../../assets/makehuman/*.obj', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    }) as Record<string, string>);
-const targetGlob = isNode
-  ? null
-  : (import.meta.glob('../../../../assets/makehuman/targets/*.target', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    }) as Record<string, string>);
-const weightsGlob = isNode
-  ? null
-  : (import.meta.glob('../../../../assets/makehuman/*.mhw', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    }) as Record<string, string>);
-const skelGlob = isNode
-  ? null
-  : (import.meta.glob('../../../../assets/makehuman/*.mhskel', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    }) as Record<string, string>);
+let fetchedBase: string | null = null;
+let fetchedWeightsRaw: string | null = null;
+let fetchedSkelRaw: string | null = null;
+const fetchedTargets = new Map<string, string>();
+let loadAssetsPromise: Promise<boolean> | null = null;
+
+function resolveLowPolyResBaseUrl(): string {
+  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
+  return `${normalized}assets/lowpolyres`;
+}
+
+/** True when browser-fetched texts (or a test provider) are available synchronously. */
+export function isLowPolyResDataLoaded(): boolean {
+  return fetchedBase !== null || provider !== null;
+}
+
+/**
+ * Fetches base mesh, weights, skeleton and all 24 macro targets in parallel.
+ * Returns true only when this call transitioned loaded state (rebuild needed).
+ */
+export async function loadLowPolyResAssets(): Promise<boolean> {
+  if (isLowPolyResDataLoaded()) return false;
+  if (typeof fetch === 'undefined') return false;
+  if (!loadAssetsPromise) {
+    const base = resolveLowPolyResBaseUrl();
+    const targetNames: string[] = [];
+    for (const gender of ['male', 'female'] as const) {
+      for (const age of ['child', 'young', 'old'] as const) {
+        for (const muscle of ['minmuscle', 'maxmuscle'] as const) {
+          for (const weight of ['minweight', 'maxweight'] as const) {
+            targetNames.push(`universal-${gender}-${age}-${muscle}-${weight}.target`);
+          }
+        }
+      }
+    }
+    loadAssetsPromise = (async () => {
+      try {
+        const [baseText, weightsText, skelText, ...targetTexts] = await Promise.all([
+          fetch(`${base}/base.obj`).then((r) => {
+            if (!r.ok) throw new Error(`lowpolyres base.obj HTTP ${r.status}`);
+            return r.text();
+          }),
+          fetch(`${base}/default_weights.mhw`).then((r) => {
+            if (!r.ok) throw new Error(`lowpolyres weights HTTP ${r.status}`);
+            return r.text();
+          }),
+          fetch(`${base}/default.mhskel`).then((r) => {
+            if (!r.ok) throw new Error(`lowpolyres skel HTTP ${r.status}`);
+            return r.text();
+          }),
+          ...targetNames.map((name) =>
+            fetch(`${base}/targets/${name}`).then((r) => {
+              if (!r.ok) throw new Error(`lowpolyres target ${name} HTTP ${r.status}`);
+              return r.text();
+            })
+          ),
+        ]);
+        fetchedBase = baseText;
+        fetchedWeightsRaw = weightsText;
+        fetchedSkelRaw = skelText;
+        targetNames.forEach((name, i) => fetchedTargets.set(name, targetTexts[i]));
+        return true;
+      } catch {
+        return false;
+      } finally {
+        loadAssetsPromise = null;
+      }
+    })();
+  }
+  return loadAssetsPromise;
+}
 
 export interface BaseMesh {
   /** Welded body vertex positions (13,380 verts), used for morphing & seamless normal smoothing. */
@@ -80,6 +125,10 @@ let provider: RawProvider | null = null;
 /** Node-only injection point (tests); browser uses the vite globs above. */
 export function setRawProvider(p: RawProvider): void {
   provider = p;
+  fetchedBase = null;
+  fetchedWeightsRaw = null;
+  fetchedSkelRaw = null;
+  fetchedTargets.clear();
   baseCache = null;
   fullCache = null;
   weightsCache = undefined;
@@ -88,20 +137,15 @@ export function setRawProvider(p: RawProvider): void {
 }
 
 function rawBase(): string {
-  if (baseGlob) {
-    const path = Object.keys(baseGlob).find((p) => p.endsWith('/base.obj'));
-    if (path) return baseGlob[path];
-  }
+  if (fetchedBase !== null) return fetchedBase;
   if (provider) return provider.base();
-  throw new Error('MakeHuman base.obj unavailable: no vite glob and no raw provider');
+  throw new Error('LowPolyRes base.obj unavailable: assets not loaded yet (call loadLowPolyResAssets)');
 }
 
 function rawTarget(key: TargetKey): string | null {
   const suffix = `universal-${key}.target`;
-  if (targetGlob) {
-    const path = Object.keys(targetGlob).find((p) => p.endsWith(suffix));
-    return path ? targetGlob[path] : null;
-  }
+  const fetched = fetchedTargets.get(suffix);
+  if (fetched !== undefined) return fetched;
   return provider ? provider.target(suffix) : null;
 }
 
@@ -229,13 +273,11 @@ export function getFullPositions(): Float32Array {
 /** Official CC0 per-bone vertex weights (default rig). */
 export function getWeights(): Record<string, Array<[number, number]>> | null {
   if (weightsCache !== undefined) return weightsCache;
-  let raw: string | null = null;
-  if (weightsGlob) {
-    const path = Object.keys(weightsGlob).find((p) => p.endsWith('.mhw'));
-    raw = path ? weightsGlob[path] : null;
-  } else if (provider?.weights) {
+  let raw: string | null = fetchedWeightsRaw;
+  if (raw === null && provider?.weights) {
     raw = provider.weights();
   }
+  if (raw === null && !isLowPolyResDataLoaded()) return null;
   weightsCache = raw ? (JSON.parse(raw).weights as Record<string, Array<[number, number]>>) : null;
   return weightsCache;
 }
@@ -243,13 +285,11 @@ export function getWeights(): Record<string, Array<[number, number]>> | null {
 /** Official CC0 skeleton joint cubes (vertex index lists per joint). */
 export function getSkeletonJoints(): Record<string, number[]> | null {
   if (skelCache !== undefined) return skelCache;
-  let raw: string | null = null;
-  if (skelGlob) {
-    const path = Object.keys(skelGlob).find((p) => p.endsWith('.mhskel'));
-    raw = path ? skelGlob[path] : null;
-  } else if (provider?.skel) {
+  let raw: string | null = fetchedSkelRaw;
+  if (raw === null && provider?.skel) {
     raw = provider.skel();
   }
+  if (raw === null && !isLowPolyResDataLoaded()) return null;
   skelCache = raw ? (JSON.parse(raw).joints as Record<string, number[]>) : null;
   return skelCache;
 }
@@ -267,6 +307,7 @@ export function getTarget(key: TargetKey): VertexDeltas {
       deltas.set(parseInt(p[0], 10), [parseFloat(p[1]), parseFloat(p[2]), parseFloat(p[3])]);
     }
   }
+  if (raw === null && !isLowPolyResDataLoaded()) return deltas;
   deltaCache.set(key, deltas);
   return deltas;
 }

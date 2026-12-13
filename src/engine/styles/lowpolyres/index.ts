@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CharacterConfig } from '../../../types/character';
 import { LOWPOLYRES_RULES } from '../../../core/styleRules';
 import { computeBodyMetrics, BodyMetrics } from '../../anatomy/bodyMetrics';
-import { FaceLandmarks, resolveFaceRenderPlan, computeExpressionRigState } from '../../anatomy/landmarks';
+import { FaceLandmarks, resolveFaceRenderPlan, computeExpressionRigState, computeFaceLandmarks as computeGenericFaceLandmarks } from '../../anatomy/landmarks';
 import { SurfaceAnchor, createSurfaceFrameQuaternion } from '../../anatomy/faceSurface';
 import { createLocalEyebrowGeometry } from '../../geometryHelpers';
 import { FINGERS } from '../../anatomy/fingers';
@@ -18,7 +18,7 @@ import {
   resolveMhPackSkinTextures,
 } from '../../mhpacks';
 import { Hm08BodySupport, StyleModule } from '../types';
-import { getBaseMesh, getFullPositions, getWeights } from './data';
+import { getBaseMesh, getFullPositions, getWeights, isLowPolyResDataLoaded, loadLowPolyResAssets } from './data';
 import { getBakedBody, computeSkinWeights, BakedBody } from './morph';
 import { accumulateLowPolyGlobalWeights, buildRealSkinWeights } from './skinWeights';
 import { createMakeHumanSkinTexture } from './skinTexture';
@@ -326,6 +326,7 @@ function buildLowPolyHm08Support(
 function buildBody(ctx: ModuleBuildContext): void {
   const { config, wireframe } = ctx;
   ctx.clear('body');
+  if (!isLowPolyResDataLoaded()) return;
   const baked = getBakedBody(config);
   const skinTex = createMakeHumanSkinTexture(config, baked);
 
@@ -434,6 +435,7 @@ function buildBody(ctx: ModuleBuildContext): void {
 function buildHead(ctx: ModuleBuildContext): void {
   const { config, wireframe } = ctx;
   ctx.clear('head');
+  if (!isLowPolyResDataLoaded()) return;
   const baked = getBakedBody(config);
   const lm = ctx.landmarks;
   const renderPlan = resolveFaceRenderPlan(config);
@@ -672,6 +674,7 @@ export const lowpolyresStyle: StyleModule = {
   createRig: createHumanoidRig,
   computeMetrics: (config: CharacterConfig): BodyMetrics => {
     const m = computeBodyMetrics(config);
+    if (!isLowPolyResDataLoaded()) return m;
     const b = getBakedBody(config);
     return {
       ...m,
@@ -696,7 +699,8 @@ export const lowpolyresStyle: StyleModule = {
       legRadius: b.legRadius,
     };
   },
-  computeFaceLandmarks: (config: CharacterConfig, _headRadius: number): FaceLandmarks => {
+  computeFaceLandmarks: (config: CharacterConfig, headRadius: number): FaceLandmarks => {
+    if (!isLowPolyResDataLoaded()) return computeGenericFaceLandmarks(config, headRadius);
     const b = getBakedBody(config);
     const ho = b.joints['head____head'] ?? [0, b.headBaseY, 0];
     const hc: [number, number, number] = [0, b.headCenterY, b.headCenterZ];
@@ -728,11 +732,18 @@ export const lowpolyresStyle: StyleModule = {
     };
   },
   placeRig: (rig: HumanoidRig, metrics: BodyMetrics, config: CharacterConfig): void => {
+    if (!isLowPolyResDataLoaded()) return;
     placeRig(rig, metrics, getBakedBody(config));
   },
   computeCraniumFit: (config: CharacterConfig, totalHeight?: number) =>
-    getBakedBody(config, totalHeight).cranium,
-  ensureAssets: (config: CharacterConfig) => ensureMhPacksForConfig(config),
+    isLowPolyResDataLoaded() ? getBakedBody(config, totalHeight).cranium : undefined,
+  ensureAssets: async (config: CharacterConfig): Promise<boolean> => {
+    const [lowLoaded, mhLoaded] = await Promise.all([
+      loadLowPolyResAssets(),
+      ensureMhPacksForConfig(config),
+    ]);
+    return lowLoaded || mhLoaded;
+  },
   getHm08Support: (config: CharacterConfig, rig: HumanoidRig) => buildLowPolyHm08Support(config, rig),
   buildBody,
   buildHead,
