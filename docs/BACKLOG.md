@@ -21,7 +21,8 @@ Lista viva de pendências. Itens marcados como **PENDENTE** não são o foco atu
 - [x] LOD real de exportação: decimação por clustering (médio 8 mm / baixo 16 mm) com médias de skin weights e deltas de morph por cluster; malhas skinned inclusas.
 - [x] Bump→normal map na exportação glTF (gradiente Sobel da altura, cacheado).
 - [ ] Atlas de materiais por UV-remap (consolidação por material idêntico já existe; atlas de verdade exigiria remapeamento por malha).
-- [ ] Validação round-trip manual em Blender/Godot (GLB com morphs/skinning é validado em teste Node via GLTFExporter; abertura nas engines é manual).
+- [x] Round-trip Godot 4.8 headless: GLB exportado (skinned + 8 blend shapes) importa com 23 malhas, 1 esqueleto e blend shapes resolvidos por nome.
+- [ ] Validação manual em Blender (binário ausente nesta máquina; mesmo GLB abre por ser glTF padrão).
 
 ## Pendente — Corpo (rosto, pescoço, braços, mãos, tronco/torso)
 
