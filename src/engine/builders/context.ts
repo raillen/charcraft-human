@@ -27,6 +27,8 @@ export interface ModuleBuildContext {
   rig: HumanoidRig;
   metrics: BodyMetrics;
   landmarks: FaceLandmarks;
+  /** Global hm08 vertex mask (1 = hidden beneath equipped MakeHuman clothing). */
+  deletedGlobalVerts?: Uint8Array | null;
   makeMat: (
     spec: MaterialSpec,
     config: CharacterConfig,

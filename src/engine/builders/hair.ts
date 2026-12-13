@@ -5,16 +5,25 @@ import { buildModularHairGroup } from '../hair/hairstyles';
 import { captureSecondaryMotion } from '../secondaryMotion';
 import { applyHairClearance } from '../hair/clearance';
 import { HeadSurfaceParams } from '../anatomy/faceSurface';
-import { getBakedBody } from '../styles/makehuman/morph';
+import { getStyleModule } from '../styles/registry';
+import { buildMhPackModuleSlot } from '../mhpacks';
+
 export function buildHair(ctx: ModuleBuildContext): void {
   const { config, wireframe } = ctx;
-    ctx.clear('hair');
-    if (config.hair.style === 'bald') return;
+  ctx.clear('hair');
 
-    const baked = config.artStyle === 'makehuman'
-      ? getBakedBody(config, ctx.metrics.totalHeight)
-      : null;
-    const cran = baked?.cranium;
+  const styleMod = getStyleModule(config.artStyle);
+  if (config.mhpacks.enabled && styleMod.getHm08Support) {
+    const hm08Support = styleMod.getHm08Support(config, ctx.rig);
+    if (hm08Support) {
+      buildMhPackModuleSlot(ctx, 'hair', hm08Support, false);
+    }
+    return;
+  }
+
+  if (config.hair.style === 'bald') return;
+
+  const cran = styleMod.computeCraniumFit?.(config, ctx.metrics.totalHeight);
     const cranRadius = cran
       ? (cran.radii[0] + cran.radii[1] + cran.radii[2]) / 3
       : ctx.metrics.headRadius;

@@ -19,6 +19,10 @@ export interface SectionPatches {
   patchJoint: (joint: keyof CustomJointOverrides, axis: 'x' | 'y' | 'z', value: number) => void;
   /** Applies an expression together with its derived mouth/brow features. */
   patchExpression: (expression: FaceExpression, currentBrow: EyebrowStyle) => void;
+  /** Updates one additive MakeHuman pack morph target weight. */
+  patchMhTarget: (targetId: string, weight: number) => void;
+  /** Clears all MakeHuman pack morph targets back to zero. */
+  resetMhTargets: () => void;
 }
 
 /**
@@ -64,5 +68,27 @@ export function useSectionPatches(
     [onUpdateConfig]
   );
 
-  return { patch, patchJoint, patchExpression };
+  const patchMhTarget = useCallback(
+    (targetId: string, weight: number) => {
+      onUpdateConfig((previous) => {
+        const nextTargets = { ...previous.mhpacks.morphTargets };
+        if (Math.abs(weight) <= 1e-4) delete nextTargets[targetId];
+        else nextTargets[targetId] = weight;
+        return {
+          ...previous,
+          mhpacks: { ...previous.mhpacks, morphTargets: nextTargets },
+        };
+      });
+    },
+    [onUpdateConfig]
+  );
+
+  const resetMhTargets = useCallback(() => {
+    onUpdateConfig((previous) => ({
+      ...previous,
+      mhpacks: { ...previous.mhpacks, morphTargets: {} },
+    }));
+  }, [onUpdateConfig]);
+
+  return { patch, patchJoint, patchExpression, patchMhTarget, resetMhTargets };
 }

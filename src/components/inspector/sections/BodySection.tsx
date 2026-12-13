@@ -1,10 +1,20 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { DEFAULT_CHARACTER_CONFIG, SKIN_TONES } from '../../../core/catalog';
-import { BodyParams, GenderPresentation } from '../../../types/character';
-import { ColorField, SegmentedField, SelectField, SliderField } from '../../InspectorControls';
+import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
+import { ArtStyleId, BodyParams, GenderPresentation, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import { ColorField, SegmentedField, SelectField, SliderField, SwitchField } from '../../InspectorControls';
+import { MhPackAssetPicker, MhPackPickerItem } from '../../controls/MhPackAssetPicker';
+import { MhPackTargetGroup } from '../../controls/MhPackTargetGroup';
 import { LockProps, SliceSectionProps } from '../types';
 
 interface BodySectionProps extends SliceSectionProps<BodyParams>, LockProps {
+  artStyle: ArtStyleId;
+  mpfb2: Mpfb2Params;
+  mhpacks: MhPacksParams;
+  onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+  onPatchMhTarget: (targetId: string, weight: number) => void;
+  onResetMhTargets: () => void;
   onGenderChange: (gender: GenderPresentation) => void;
 }
 
@@ -17,12 +27,60 @@ const GroupHeader: React.FC<{ title: string }> = ({ title }) => (
 const D = DEFAULT_CHARACTER_CONFIG.body;
 
 export const BodySection: React.FC<BodySectionProps> = ({
+  artStyle,
   value,
+  mpfb2,
+  mhpacks,
   onPatch,
+  onPatchMpfb2,
+  onPatchMhPacks,
+  onPatchMhTarget,
+  onResetMhTargets,
   onGenderChange,
   locks,
   onToggleLock,
-}) => (
+}) => {
+  const { catalog, loading } = useMhPackCatalog();
+  const skinItems = useMemo<MhPackPickerItem[]>(
+    () =>
+      (catalog?.skins ?? []).map((s) => ({
+        id: s.id,
+        name: s.name,
+        author: s.author,
+        license: s.license,
+        packId: s.packId,
+        thumb: s.thumb,
+        genderHint: s.genderHint,
+      })),
+    [catalog]
+  );
+  const proxyOptions = useMemo(
+    () => [
+      { id: '', label: 'Malha hm08 original' },
+      ...(catalog?.proxies ?? []).map((p) => ({
+        id: p.id,
+        label: `${p.name} (${p.vertexCount.toLocaleString('pt-BR')} v · ${p.license})`,
+      })),
+    ],
+    [catalog]
+  );
+  const isMpfb2 = artStyle === 'mpfb2';
+  const ageOptions: Array<{ id: BodyParams['age']; label: string }> = isMpfb2
+    ? [
+        { id: 'baby', label: 'Bebê' },
+        { id: 'child', label: 'Criança' },
+        { id: 'teen', label: 'Jovem' },
+        { id: 'adult', label: 'Adulto' },
+        { id: 'elder', label: 'Idoso' },
+      ]
+    : [
+        { id: 'child', label: 'Criança' },
+        { id: 'teen', label: 'Jovem' },
+        { id: 'adult', label: 'Adulto' },
+        { id: 'elder', label: 'Idoso' },
+      ];
+
+  return (
   <>
     <SegmentedField
       label="Apresentação"
@@ -37,12 +95,7 @@ export const BodySection: React.FC<BodySectionProps> = ({
     <SegmentedField
       label="Faixa etária"
       value={value.age}
-      options={[
-        { id: 'child', label: 'Criança' },
-        { id: 'teen', label: 'Jovem' },
-        { id: 'adult', label: 'Adulto' },
-        { id: 'elder', label: 'Idoso' },
-      ]}
+      options={ageOptions}
       onChange={(age) => onPatch({ age })}
     />
     <ColorField
@@ -53,6 +106,23 @@ export const BodySection: React.FC<BodySectionProps> = ({
       onToggleLock={() => onToggleLock('body.skinColor')}
       onChange={(skinColor) => onPatch({ skinColor })}
     />
+    <MhPackAssetPicker
+      label="Peles MakeHuman (79)"
+      items={skinItems}
+      selectedId={mhpacks.skinId}
+      nullable
+      nullLabel="Pele procedural"
+      loading={loading}
+      onSelect={(skinId) => onPatchMhPacks({ skinId })}
+    />
+    {proxyOptions.length > 1 && (
+      <SelectField
+        label="Proxymesh de Corpo (MakeHuman)"
+        value={mhpacks.proxyId ?? ''}
+        options={proxyOptions}
+        onChange={(proxyId) => onPatchMhPacks({ proxyId: proxyId || null })}
+      />
+    )}
     <SelectField
       label="Biotipo do tronco"
       value={value.torsoShape}
@@ -76,6 +146,38 @@ export const BodySection: React.FC<BodySectionProps> = ({
       ]}
       onChange={(posture) => onPatch({ posture })}
     />
+    <SelectField
+      label="Vestimenta base"
+      value={value.basewear}
+      options={[
+        { id: 'none', label: 'Nenhuma' },
+        { id: 'shorts', label: 'Shorts esportivo' },
+        { id: 'athletic', label: 'Conjunto esportivo' },
+      ]}
+      onChange={(basewear) => onPatch({ basewear })}
+    />
+
+    {isMpfb2 && (
+      <>
+        <GroupHeader title="MPFB2 — Fenótipo & Macrodetalhes" />
+        <SliderField label="Fenótipo Africano" value={mpfb2.ancestryAfrican} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.ancestryAfrican} onChange={(ancestryAfrican) => onPatchMpfb2({ ancestryAfrican })} />
+        <SliderField label="Fenótipo Asiático" value={mpfb2.ancestryAsian} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.ancestryAsian} onChange={(ancestryAsian) => onPatchMpfb2({ ancestryAsian })} />
+        <SliderField label="Fenótipo Caucasiano" value={mpfb2.ancestryCaucasian} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.ancestryCaucasian} onChange={(ancestryCaucasian) => onPatchMpfb2({ ancestryCaucasian })} />
+        <SliderField label="Proporções ideais" value={mpfb2.proportions} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.proportions} onChange={(proportions) => onPatchMpfb2({ proportions })} />
+        <SwitchField
+          label="Subdivisão Catmull-Clark"
+          description="MPFB2: nível 1 = malha suave (~53k vértices)"
+          checked={mpfb2.subdivisionLevel === 1}
+          onChange={(checked) => onPatchMpfb2({ subdivisionLevel: checked ? 1 : 0 })}
+        />
+        {value.gender !== 'masculine' && (
+          <>
+            <SliderField label="Tamanho do busto (Cup)" value={mpfb2.breastCupSize} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.breastCupSize} onChange={(breastCupSize) => onPatchMpfb2({ breastCupSize })} />
+            <SliderField label="Firmeza do busto" value={mpfb2.breastFirmness} min={0} max={1} defaultValue={DEFAULT_CHARACTER_CONFIG.mpfb2.breastFirmness} onChange={(breastFirmness) => onPatchMpfb2({ breastFirmness })} />
+          </>
+        )}
+      </>
+    )}
 
     <GroupHeader title="Composição & Proporções Gerais" />
     <SliderField label="Altura" value={value.height} min={0.72} max={1.25} defaultValue={D.height} onChange={(height) => onPatch({ height })} />
@@ -113,5 +215,15 @@ export const BodySection: React.FC<BodySectionProps> = ({
     <SliderField label="Comprimento do pescoço" value={value.neckLength} min={0.75} max={1.4} defaultValue={D.neckLength} onChange={(neckLength) => onPatch({ neckLength })} />
     <SliderField label="Largura do pescoço" value={value.neckWidth} min={0.75} max={1.3} defaultValue={D.neckWidth} onChange={(neckWidth) => onPatch({ neckWidth })} />
     <SliderField label="Definição do pescoço" value={value.neckDefinition} min={0} max={1} defaultValue={D.neckDefinition} onChange={(neckDefinition) => onPatch({ neckDefinition })} />
+
+    <MhPackTargetGroup
+      title="Morphs Corporais & Mãos (MakeHuman)"
+      morphTargets={mhpacks.morphTargets}
+      allowedSubdirs={['arms', 'hands']}
+      defaultSubdir="all"
+      onPatchTarget={onPatchMhTarget}
+      onResetAll={onResetMhTargets}
+    />
   </>
-);
+  );
+};

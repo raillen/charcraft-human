@@ -10,6 +10,15 @@ import {
   restoreRigPose,
 } from './rigSystem';
 import { getStyleModule } from './styles/registry';
+import { Hm08BodySupport } from './styles/types';
+import {
+  buildMhPackModuleSlot,
+  collectMhPackDeletedGlobalVerts,
+  getMhPacksAssetVersion,
+  prepareMhPackGarmentPass,
+  resolveEffectiveHairId,
+  type MhPackPreparedPass,
+} from './mhpacks';
 import {
   DEFAULT_SCENE_LIGHT_STATE,
   MaterialSpec,
@@ -104,6 +113,9 @@ export class ModularCharacterAssembly {
   private lastSignature: Record<string, string> = {};
   private lastWireframe = false;
   private lightState: SceneLightState = DEFAULT_SCENE_LIGHT_STATE;
+  private currentDeletedGlobalVerts: Uint8Array | null = null;
+  private garmentPassSig = '';
+  private garmentPass: MhPackPreparedPass | null = null;
 
   constructor(
     initialConfig: CharacterConfig,
@@ -155,13 +167,48 @@ export class ModularCharacterAssembly {
       ...config,
       accessories: { ...config.accessories, back: 'none' as const, headwear: 'none' as const, facewear: 'none' as const },
     } : config;
-    const bodyKey = `${styleKey}|${baseMesh}|${JSON.stringify(config.body)}|${config.footwear.style}|${config.footwear.soleHeight}|${config.materials.skinRoughness}|${config.bottom.style}|${config.bottom.length}|${config.top.style}|${config.top.sleeveLength}|${config.accessories.hands}`;
-    const headKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.face)}|${JSON.stringify(config.eyes)}|${config.accessories.facewear}`;
-    const hairKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.hair)}|${config.eyes.eyeHeight}|${config.accessories.headwear}|${config.seed}`;
-    const topKey = `${bodyKey}|${JSON.stringify(config.top)}|${config.bottom.style}`;
-    const bottomKey = `${bodyKey}|${JSON.stringify(config.bottom)}|${config.top.style}|${config.top.fit}`;
-    const footKey = `${bodyKey}|${JSON.stringify(config.footwear)}`;
-    const accKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.accessories)}|${config.eyes.eyeSpacing}|${config.eyes.eyeHeight}|${config.eyes.eyeScale}|${config.hair.style}|${config.hair.volume}|${config.hair.length}|${config.top.fit}|${config.top.style}`;
+    const mh = config.mhpacks;
+    const mhPackVer = getMhPacksAssetVersion();
+    const effHairId = mh.enabled ? resolveEffectiveHairId(config) : null;
+    const mhBodySig = mh.enabled
+      ? `${mhPackVer}|${mh.skinId ?? ''}|${mh.proxyId ?? ''}|${JSON.stringify(mh.morphTargets)}|del:${[
+          effHairId ?? '',
+          mh.underwearId ?? '',
+          mh.bottomId ?? '',
+          mh.topId ?? '',
+          mh.dressId ?? '',
+          mh.suitId ?? '',
+          mh.footwearId ?? '',
+          mh.glovesId ?? '',
+          mh.hatId ?? '',
+          mh.eyewearId ?? '',
+          mh.facewearId ?? '',
+          (mh.extraClothes ?? []).map((c) => `${c.id}:${c.materialId ?? ''}`).join(','),
+          mh.accessories.map((a) => a.id).join(','),
+        ].join(';')}`
+      : 'off';
+    const hm08FaceBodySig = style.getHm08Support
+      ? `${JSON.stringify(config.head)}|${config.eyes.eyeScale}|${config.eyes.eyeSpacing}|${config.eyes.eyeHeight}|${config.eyes.eyeRoundness}|${config.eyes.mouthScale}|${config.eyes.mouthWidth}|${config.eyes.mouthHeight}|${config.eyes.lipFullness}|${config.eyes.expression}|${config.eyes.mouthStyle}`
+      : '';
+    const mhHeadSig = mh.enabled
+      ? `${mhPackVer}|${mh.eyebrowsId ?? ''}:${mh.eyebrowsMaterialId ?? ''}|${mh.eyelashesId ?? ''}:${mh.eyelashesMaterialId ?? ''}|${mh.eyesId ?? ''}:${mh.eyesMaterialId ?? ''}|${mh.teethId ?? ''}:${mh.teethMaterialId ?? ''}|${mh.tongueId ?? ''}:${mh.tongueMaterialId ?? ''}|${mh.facialhairId ?? ''}:${mh.facialhairMaterialId ?? ''}`
+      : 'off';
+    const mhHairSig = mh.enabled ? `${mhPackVer}|${effHairId ?? ''}:${mh.hairMaterialId ?? ''}|${config.hair.primaryColor}` : 'off';
+    const extraClothSig = JSON.stringify(mh.extraClothes ?? []);
+    const mhTopSig = mh.enabled ? `${mhPackVer}|${mh.topId ?? ''}:${mh.topMaterialId ?? ''}|${mh.suitId ?? ''}:${mh.suitMaterialId ?? ''}|${mh.dressId ?? ''}:${mh.dressMaterialId ?? ''}|${extraClothSig}` : 'off';
+    const mhBottomSig = mh.enabled ? `${mhPackVer}|${mh.bottomId ?? ''}:${mh.bottomMaterialId ?? ''}|${mh.underwearId ?? ''}:${mh.underwearMaterialId ?? ''}|${extraClothSig}` : 'off';
+    const mhFootSig = mh.enabled ? `${mhPackVer}|${mh.footwearId ?? ''}:${mh.footwearMaterialId ?? ''}|${extraClothSig}` : 'off';
+    const mhAccSig = mh.enabled
+      ? `${mhPackVer}|${mh.hatId ?? ''}:${mh.hatMaterialId ?? ''}|${mh.glovesId ?? ''}:${mh.glovesMaterialId ?? ''}|${mh.eyewearId ?? ''}:${mh.eyewearMaterialId ?? ''}|${mh.facewearId ?? ''}:${mh.facewearMaterialId ?? ''}|${JSON.stringify(mh.accessories)}|${extraClothSig}`
+      : 'off';
+
+    const bodyKey = `${styleKey}|${baseMesh}|${JSON.stringify(config.body)}|${JSON.stringify(config.mpfb2)}|${mhBodySig}|${hm08FaceBodySig}|${config.footwear.style}|${config.footwear.soleHeight}|${config.materials.skinRoughness}|${config.bottom.style}|${config.bottom.length}|${config.top.style}|${config.top.sleeveLength}|${config.accessories.hands}`;
+    const headKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.face)}|${JSON.stringify(config.eyes)}|${config.accessories.facewear}|${mhHeadSig}`;
+    const hairKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.hair)}|${config.eyes.eyeHeight}|${config.accessories.headwear}|${mhHairSig}|${config.seed}`;
+    const topKey = `${bodyKey}|${JSON.stringify(config.top)}|${config.bottom.style}|${mhTopSig}`;
+    const bottomKey = `${bodyKey}|${JSON.stringify(config.bottom)}|${config.top.style}|${config.top.fit}|${mhBottomSig}`;
+    const footKey = `${bodyKey}|${JSON.stringify(config.footwear)}|${mhFootSig}`;
+    const accKey = `${bodyKey}|${JSON.stringify(config.head)}|${JSON.stringify(config.accessories)}|${config.eyes.eyeSpacing}|${config.eyes.eyeHeight}|${config.eyes.eyeScale}|${config.hair.style}|${config.hair.volume}|${config.hair.length}|${config.top.fit}|${config.top.style}|${mhAccSig}`;
 
     const globalChanged = this.lastSignature.style !== styleKey || this.lastWireframe !== wireframe;
     const bodyChanged = globalChanged || this.lastSignature.body !== bodyKey;
@@ -194,36 +241,108 @@ export class ModularCharacterAssembly {
       if (style.placeRig) style.placeRig(this.rig, this.metrics, config);
       else resetRigToRestPose(this.rig, this.metrics);
 
+      const hm08Support =
+        config.mhpacks.enabled && style.getHm08Support
+          ? style.getHm08Support(config, this.rig)
+          : null;
+      const allowMhWardrobe = Boolean(hm08Support);
+      // The garment fit pass (clearance solvers + posed clearance) is by far the
+      // most expensive part of a rebuild and depends only on body/outfit inputs.
+      // Reuse the previous pass when those are unchanged (e.g. hair color, face,
+      // or material-only tweaks) instead of refitting every garment every sync.
+      const garmentPassSig = allowMhWardrobe
+        ? `${styleKey}|${JSON.stringify(config.body)}|${JSON.stringify(config.mpfb2)}|${hm08FaceBodySig}|${config.rig.showBaseMesh}|${mhBodySig}`
+        : '';
+      let preparedMhPass: MhPackPreparedPass | undefined;
+      if (allowMhWardrobe && hm08Support) {
+        if (garmentPassSig !== this.garmentPassSig) {
+          this.garmentPass = prepareMhPackGarmentPass(headConfig, hm08Support, 19158, this.rig);
+          this.garmentPassSig = garmentPassSig;
+        }
+        preparedMhPass = this.garmentPass ?? undefined;
+      } else {
+        this.garmentPassSig = '';
+        this.garmentPass = null;
+      }
+      this.currentDeletedGlobalVerts =
+        style.getHm08Support && config.mhpacks.enabled
+          ? preparedMhPass?.deletedGlobalVerts ?? collectMhPackDeletedGlobalVerts(headConfig)
+          : null;
+
       if (needBody) {
         this.buildBody(config, wireframe);
         anyRebuilt = true;
       }
       if (needHead) {
-        this.buildHead(headConfig, wireframe);
+        this.buildHead(headConfig, wireframe, hm08Support);
         anyRebuilt = true;
       }
       if (needHair) {
-        this.buildHair(headConfig, wireframe);
+        this.buildHair(headConfig, wireframe, hm08Support);
         anyRebuilt = true;
       }
       if (needTop) {
-        if (baseMesh || !style.rules.showWardrobe) this.clearSlot('top');
-        else this.buildTop(config, wireframe);
+        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+          this.clearSlot('top');
+        } else if (hm08Support) {
+          buildMhPackModuleSlot(
+            this.createBuildContext(config, wireframe),
+            'top',
+            hm08Support,
+            true,
+            preparedMhPass
+          );
+        } else {
+          this.buildTop(config, wireframe);
+        }
         anyRebuilt = true;
       }
       if (needBottom) {
-        if (baseMesh || !style.rules.showWardrobe) this.clearSlot('bottom');
-        else this.buildBottom(config, wireframe);
+        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+          this.clearSlot('bottom');
+        } else if (hm08Support) {
+          buildMhPackModuleSlot(
+            this.createBuildContext(config, wireframe),
+            'bottom',
+            hm08Support,
+            true,
+            preparedMhPass
+          );
+        } else {
+          this.buildBottom(config, wireframe);
+        }
         anyRebuilt = true;
       }
       if (needFoot) {
-        if (baseMesh || !style.rules.showWardrobe) this.clearSlot('footwear');
-        else this.buildFootwear(config, wireframe);
+        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+          this.clearSlot('footwear');
+        } else if (hm08Support) {
+          buildMhPackModuleSlot(
+            this.createBuildContext(config, wireframe),
+            'footwear',
+            hm08Support,
+            true,
+            preparedMhPass
+          );
+        } else {
+          this.buildFootwear(config, wireframe);
+        }
         anyRebuilt = true;
       }
       if (needAcc) {
-        if (baseMesh || !style.rules.showWardrobe) this.clearSlot('accessories');
-        else this.buildAccessories(config, wireframe);
+        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+          this.clearSlot('accessories');
+        } else if (hm08Support) {
+          buildMhPackModuleSlot(
+            this.createBuildContext(config, wireframe),
+            'accessories',
+            hm08Support,
+            true,
+            preparedMhPass
+          );
+        } else {
+          this.buildAccessories(config, wireframe);
+        }
         anyRebuilt = true;
       }
 
@@ -260,14 +379,22 @@ export class ModularCharacterAssembly {
     if (mod.buildBody) mod.buildBody(ctx);
     else buildBody(ctx);
   }
-  private buildHead(config: CharacterConfig, wireframe: boolean): void {
+  private buildHead(config: CharacterConfig, wireframe: boolean, hm08Support: Hm08BodySupport | null = null): void {
     const mod = getStyleModule(config.artStyle);
     const ctx = this.createBuildContext(config, wireframe);
     if (mod.buildHead) mod.buildHead(ctx);
     else buildHead(ctx);
+    if (hm08Support) {
+      buildMhPackModuleSlot(ctx, 'head', hm08Support, false);
+    }
   }
-  private buildHair(config: CharacterConfig, wireframe: boolean): void {
-    buildHair(this.createBuildContext(config, wireframe));
+  private buildHair(config: CharacterConfig, wireframe: boolean, hm08Support: Hm08BodySupport | null = null): void {
+    const ctx = this.createBuildContext(config, wireframe);
+    if (hm08Support) {
+      buildMhPackModuleSlot(ctx, 'hair', hm08Support, true);
+      return;
+    }
+    buildHair(ctx);
   }
   private buildTop(config: CharacterConfig, wireframe: boolean): void {
     buildTop(this.createBuildContext(config, wireframe));
@@ -322,6 +449,7 @@ export class ModularCharacterAssembly {
       rig: this.rig,
       metrics: this.metrics,
       landmarks: this.faceLandmarks,
+      deletedGlobalVerts: this.currentDeletedGlobalVerts,
       makeMat: (spec, materialConfig, materialWireframe) =>
         this.makeMat(spec, materialConfig, materialWireframe),
       addOutline: (group, outlineConfig, scale) =>

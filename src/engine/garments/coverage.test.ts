@@ -162,7 +162,7 @@ test('filterTorsoForGarment removes hidden abdomen/pelvis triangles for closed t
 
   const makeTorso = () =>
     createTorsoGeometry({
-      style: 'makehuman',
+      style: 'mpfb2',
       polyDensity: 1,
       height: 0.5,
       chestW: 0.2,

@@ -74,23 +74,30 @@ export function prepareExportScene(
 
         const colorHex = spec?.color ?? '#CCCCCC';
         const map = options.includeTextures ? spec?.map ?? null : null;
+        const normalMap = options.includeTextures ? spec?.normalMap ?? null : null;
         const roughness = spec?.roughness ?? 0.68;
         const metalness = spec?.metalness ?? 0.05;
 
         const vertexColors = Boolean(spec?.vertexColors);
         const side = spec?.side ?? THREE.FrontSide;
+        const alphaTest = spec?.alphaTest ?? 0;
 
         if (options.consolidateMaterials) {
-          const key = `${colorHex}|${map ? map.uuid : 'nomap'}|${roughness}|${metalness}|${vertexColors ? 'vc' : 'novc'}|${side}`;
+          const key = `${colorHex}|${map ? map.uuid : 'nomap'}|${normalMap ? normalMap.uuid : 'nonorm'}|${roughness}|${metalness}|${vertexColors ? 'vc' : 'novc'}|${side}|${alphaTest}`;
           const cached = consolidatedMaterialCache.get(key);
           if (cached) return cached;
           const std = new THREE.MeshStandardMaterial({
             color: map ? new THREE.Color('#ffffff') : new THREE.Color(colorHex),
             map,
+            normalMap,
+            ...(normalMap
+              ? { normalScale: new THREE.Vector2(spec?.normalScale ?? 1, spec?.normalScale ?? 1) }
+              : {}),
             roughness,
             metalness,
             vertexColors,
             side,
+            alphaTest,
             transparent: Boolean(spec?.transparent || spec?.isGlass),
             opacity: spec?.opacity ?? 1.0,
           });
@@ -102,10 +109,15 @@ export function prepareExportScene(
           return new THREE.MeshStandardMaterial({
             color: map ? new THREE.Color('#ffffff') : new THREE.Color(colorHex),
             map,
+            normalMap,
+            ...(normalMap
+              ? { normalScale: new THREE.Vector2(spec?.normalScale ?? 1, spec?.normalScale ?? 1) }
+              : {}),
             roughness,
             metalness,
             vertexColors,
             side,
+            alphaTest,
             transparent: Boolean(spec?.transparent || spec?.isGlass),
             opacity: spec?.opacity ?? 1.0,
           });
@@ -279,11 +291,19 @@ export async function exportCharacterAsset(params: {
   // GLB or GLTF
   const animations =
     options.includeRig && options.includeAnimations
-      ? buildExportAnimationClips(rig, metrics, {
-          gripLeft: config.rig.gripLeft,
-          gripRight: config.rig.gripRight,
-          collision: getPoseCollisionSettings(config, rig),
-        }, config.body.posture, getExtraArmOutward(config))
+      ? buildExportAnimationClips(
+          rig,
+          metrics,
+          {
+            gripLeft: config.rig.gripLeft > 1e-4 ? config.rig.gripLeft : undefined,
+            gripRight: config.rig.gripRight > 1e-4 ? config.rig.gripRight : undefined,
+            collision: getPoseCollisionSettings(config, rig),
+            externalClipId: config.rig.externalClipId ?? undefined,
+            externalRootMotion: config.rig.externalRootMotion,
+          },
+          config.body.posture,
+          getExtraArmOutward(config)
+        )
       : [];
 
   const exporter = new GLTFExporter();

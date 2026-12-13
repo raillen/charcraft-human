@@ -71,7 +71,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
                       onUpdateShortcuts({ ...shortcuts, [item.key]: ch });
                     }
                   }}
-                  className="w-9 px-1.5 py-1 text-center font-mono-num text-[11.5px] uppercase bg-[#F4F5F7] dark:bg-[#1E222A] border border-[#DCE0E6] dark:border-[#2C323F] rounded text-[#181A1F] dark:text-[#F1F3F5] focus:outline-none focus:border-[#2563EB]"
+                  className="w-9 px-1.5 py-1 text-center font-mono-num text-[11.5px] uppercase bg-[#F4F5F7] dark:bg-[#1E222A] border border-[#DCE0E6] dark:border-[#2C323F] rounded text-[#181A1F] dark:text-[#F1F3F5] focus:outline-none focus:border-[#0f6858]"
                 />
               </div>
             </div>
@@ -96,7 +96,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
             <button
               type="button"
               onClick={() => onUpdateShortcuts({ ...DEFAULT_SHORTCUTS })}
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#64748B] hover:text-[#2563EB]"
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#64748B] hover:text-[#0f6858]"
             >
               <ArrowCounterClockwise size={13} />
               <span>Restaurar padrões</span>
@@ -104,7 +104,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-[12px] font-semibold rounded bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+              className="px-3.5 py-1.5 text-[12px] font-semibold rounded bg-[#0f6858] hover:bg-[#0b5546] text-white"
             >
               Concluir
             </button>

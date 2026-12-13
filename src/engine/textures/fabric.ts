@@ -1,5 +1,5 @@
 import { getStyleRules } from '../../core/styleRules';
-import { ArtStyleId, FabricPatternId } from '../../types/character';
+import { ArtStyleId, FabricPatternId, MaterialSettings } from '../../types/character';
 import { getOrCreateTexture } from './textureCache';
 import { shiftHex } from '../colorUtils';
 import * as THREE from 'three';
@@ -14,7 +14,7 @@ export function createFabricTexture(params: {
   secondaryColor: string;
   accentColor: string;
   artStyle: ArtStyleId;
-  resolution: 64 | 128 | 256 | 512;
+  resolution: MaterialSettings['textureResolution'];
   filter: 'nearest' | 'linear';
   seamDetail: boolean;
   handPainted: number;

@@ -13,7 +13,7 @@ export function SegmentedField<T extends string>({
   onChange,
 }: SegmentedFieldProps<T>) {
   return (
-    <div className="space-y-1">
+    <div data-focus-label={label} className="space-y-1.5 py-1">
       <span className="block text-[11.5px] font-medium text-[#475569] dark:text-[#CBD5E1]">{label}</span>
       <div
         role="group"
@@ -30,7 +30,7 @@ export function SegmentedField<T extends string>({
               onClick={() => onChange(opt.id)}
               className={`flex-1 px-2 py-1 text-[11px] font-medium rounded-sm transition-colors whitespace-nowrap truncate ${
                 active
-                  ? 'bg-white dark:bg-[#2A3140] text-[#181A1F] dark:text-[#F8FAFC] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                  ? 'bg-white dark:bg-teal-950/70 text-[#0f6858] dark:text-teal-300 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
                   : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#181A1F] dark:hover:text-[#F1F3F5]'
               }`}
             >

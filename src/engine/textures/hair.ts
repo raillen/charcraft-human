@@ -1,6 +1,6 @@
 import { getStyleRules } from '../../core/styleRules';
 import * as THREE from 'three';
-import { ArtStyleId, HairTextureType } from '../../types/character';
+import { ArtStyleId, HairTextureType, MaterialSettings } from '../../types/character';
 import { getOrCreateTexture } from './textureCache';
 
 /**
@@ -10,7 +10,7 @@ import { getOrCreateTexture } from './textureCache';
 export function createHairStrandTexture(params: {
   texture: HairTextureType;
   artStyle: ArtStyleId;
-  resolution: 64 | 128 | 256 | 512;
+  resolution: MaterialSettings['textureResolution'];
   filter: 'nearest' | 'linear';
 }): THREE.Texture {
   const size = getStyleRules(params.artStyle).blocky ? 64 : Math.min(256, params.resolution);

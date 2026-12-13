@@ -5,7 +5,7 @@ import { CharacterConfig } from '../../types/character';
 import { computeBodyLandmarks, computeBodyMetrics } from './bodyMetrics';
 import { createHumanoidRig, resetRigToRestPose } from '../rigSystem';
 
-function makeConfig(overrides: Partial<CharacterConfig['body']> = {}, artStyle: CharacterConfig['artStyle'] = 'makehuman'): CharacterConfig {
+function makeConfig(overrides: Partial<CharacterConfig['body']> = {}, artStyle: CharacterConfig['artStyle'] = 'mpfb2'): CharacterConfig {
   return {
     ...DEFAULT_CHARACTER_CONFIG,
     artStyle,

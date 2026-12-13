@@ -4,6 +4,8 @@ import { FINGERS, FINGER_SEGMENTS, getFingerLayout } from './anatomy/fingers';
 import { PoseCollisionSettings, resolvePoseCollisions } from './anatomy/poseCollision';
 import { DEFAULT_CUSTOM_JOINTS } from '../core/catalog';
 import type { BodyMetrics } from './anatomy/bodyMetrics';
+import { getLoadedCinevvaClip } from './animation/cinevva/loader';
+import { createRetargetedExportClip, evaluateExternalClipOnRig } from './animation/cinevva/retarget';
 
 export type { BodyMetrics, BodyLandmarks } from './anatomy/bodyMetrics';
 export { computeBodyMetrics, computeBodyLandmarks } from './anatomy/bodyMetrics';
@@ -501,6 +503,14 @@ export interface RigPoseOptions {
   collision?: PoseCollisionSettings;
   gripLeft?: number;
   gripRight?: number;
+  /**
+   * Cinevva CC0 clip id (see engine/animation/cinevva). When the clip is
+   * loaded, it fully drives the pose (built-in pose/animation args ignored)
+   * at the `time` argument; otherwise evaluation falls back to built-ins.
+   */
+  externalClipId?: string;
+  /** 'in-place' removes horizontal root travel (studio preview); 'full' keeps it. */
+  externalRootMotion?: 'in-place' | 'full';
 }
 
 export function evaluateRigPose(
@@ -508,6 +518,15 @@ export function evaluateRigPose(
   time: number, posture: PostureType, customJoints: CustomJointOverrides, extraArmOutward = 0,
   options: RigPoseOptions = {},
 ): void {
+  if (options.externalClipId && evaluateExternalClipOnRig(rig, metrics, options.externalClipId, time, { rootMotion: options.externalRootMotion })) {
+    // External clips carry their own finger animation; grip only overrides
+    // when explicitly requested. Collision proxies assume procedural poses.
+    if (options.gripLeft !== undefined || options.gripRight !== undefined) {
+      applyHandGrip(rig, options.gripLeft ?? 0, options.gripRight ?? 0);
+    }
+    rig.root.updateMatrixWorld(true);
+    return;
+  }
   evaluateRequestedPose(rig, metrics, pose, animation, isPlaying, time, posture, customJoints, extraArmOutward);
   if (metrics.voxel) return;
   for (const elbow of [rig.forearmL, rig.forearmR]) elbow.rotation.x = THREE.MathUtils.clamp(elbow.rotation.x, -2.27, 0.175);
@@ -533,6 +552,12 @@ export function buildExportAnimationClips(
   rig: HumanoidRig, metrics: BodyMetrics, options: RigPoseOptions = {},
   posture: PostureType = 'upright', extraArmOutward = 0
 ): THREE.AnimationClip[] {
+  if (options.externalClipId) {
+    const loaded = getLoadedCinevvaClip(options.externalClipId);
+    if (loaded) {
+      return [createRetargetedExportClip(rig, metrics, loaded, { rootMotion: options.externalRootMotion })];
+    }
+  }
   const snapshot = captureRigPose(rig);
   const sampleClip = (name: string, animId: AnimationId, duration: number, fps = 15): THREE.AnimationClip => {
     const steps = Math.max(8, Math.round(duration * fps));

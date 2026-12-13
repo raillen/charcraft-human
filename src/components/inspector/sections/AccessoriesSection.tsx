@@ -1,126 +1,208 @@
-import React from 'react';
-import {
-  BACK_ACCESSORY_OPTIONS,
-  BELT_OPTIONS,
-  EARRING_OPTIONS,
-  EYEWEAR_OPTIONS,
-  FACEWEAR_OPTIONS,
-  HAND_ACCESSORY_OPTIONS,
-  HEADWEAR_OPTIONS,
-  NECKWEAR_OPTIONS,
-  CatalogOption,
-} from '../../../core/catalog';
-import { AccessoriesParams } from '../../../types/character';
-import { ColorField, SelectField } from '../../InspectorControls';
+import React, { useMemo, useState } from 'react';
+import { X } from '@phosphor-icons/react';
+import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
+import { AccessoriesParams, MhPacksParams } from '../../../types/character';
+import { MhPackAssetPicker } from '../../controls/MhPackAssetPicker';
 import { SliceSectionProps } from '../types';
 
-interface AccessoryFieldProps<T extends string> {
-  label: string;
-  value: T;
-  options: CatalogOption<T>[];
-  colorLabel: string;
-  color: string;
-  onChange: (value: T) => void;
-  onColorChange: (color: string) => void;
+interface AccessoriesSectionProps extends SliceSectionProps<AccessoriesParams> {
+  mhpacks: MhPacksParams;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
 }
 
-/**
- * One accessory slot renders a selector and, only when the accessory is
- * present, its color. This replaces eight copies of the same conditional pair.
- */
-function AccessoryField<T extends string>({
-  label,
-  value,
-  options,
-  colorLabel,
-  color,
-  onChange,
-  onColorChange,
-}: AccessoryFieldProps<T>) {
-  return (
-    <>
-      <SelectField label={label} value={value} options={options} onChange={onChange} />
-      {value !== 'none' && <ColorField label={colorLabel} value={color} onChange={onColorChange} />}
-    </>
+type AccCategory = 'hat' | 'eyewear' | 'gloves' | 'facewear' | 'accessory';
+
+export const AccessoriesSection: React.FC<AccessoriesSectionProps> = ({
+  mhpacks,
+  onPatchMhPacks,
+}) => {
+  const { catalog, loading } = useMhPackCatalog();
+  const [category, setCategory] = useState<AccCategory>('hat');
+
+  const items = useMemo(
+    () => (catalog ? catalog.meshes.filter((m) => m.slot === category) : []),
+    [catalog, category]
   );
-}
 
-export const AccessoriesSection: React.FC<SliceSectionProps<AccessoriesParams>> = ({
-  value,
-  onPatch,
-}) => (
-  <>
-    <AccessoryField
-      label="Chapéu / Capacete"
-      value={value.headwear}
-      options={HEADWEAR_OPTIONS}
-      colorLabel="Cor do chapéu"
-      color={value.headwearColor}
-      onChange={(headwear) => onPatch({ headwear })}
-      onColorChange={(headwearColor) => onPatch({ headwearColor })}
-    />
-    <AccessoryField
-      label="Óculos / Visor"
-      value={value.eyewear}
-      options={EYEWEAR_OPTIONS}
-      colorLabel="Cor da armação"
-      color={value.eyewearColor}
-      onChange={(eyewear) => onPatch({ eyewear })}
-      onColorChange={(eyewearColor) => onPatch({ eyewearColor })}
-    />
-    <AccessoryField
-      label="Pescoço"
-      value={value.neckwear}
-      options={NECKWEAR_OPTIONS}
-      colorLabel="Cor do pescoço"
-      color={value.neckwearColor}
-      onChange={(neckwear) => onPatch({ neckwear })}
-      onColorChange={(neckwearColor) => onPatch({ neckwearColor })}
-    />
-    <AccessoryField
-      label="Costas / Mochila"
-      value={value.back}
-      options={BACK_ACCESSORY_OPTIONS}
-      colorLabel="Cor das costas"
-      color={value.backColor}
-      onChange={(back) => onPatch({ back })}
-      onColorChange={(backColor) => onPatch({ backColor })}
-    />
-    <AccessoryField
-      label="Mãos e pulsos"
-      value={value.hands}
-      options={HAND_ACCESSORY_OPTIONS}
-      colorLabel="Cor das mãos"
-      color={value.handsColor}
-      onChange={(hands) => onPatch({ hands })}
-      onColorChange={(handsColor) => onPatch({ handsColor })}
-    />
-    <AccessoryField
-      label="Máscara facial"
-      value={value.facewear}
-      options={FACEWEAR_OPTIONS}
-      colorLabel="Cor da máscara"
-      color={value.facewearColor}
-      onChange={(facewear) => onPatch({ facewear })}
-      onColorChange={(facewearColor) => onPatch({ facewearColor })}
-    />
-    <AccessoryField
-      label="Brincos"
-      value={value.earrings}
-      options={EARRING_OPTIONS}
-      colorLabel="Cor dos brincos"
-      color={value.earringsColor}
-      onChange={(earrings) => onPatch({ earrings })}
-      onColorChange={(earringsColor) => onPatch({ earringsColor })}
-    />
-    <AccessoryField
-      label="Cinto / Faixa"
-      value={value.belt}
-      options={BELT_OPTIONS}
-      colorLabel="Cor do cinto"
-      color={value.beltColor}
-      onChange={(belt) => onPatch({ belt })}
-      onColorChange={(beltColor) => onPatch({ beltColor })}
-    />
-  </>
-);
+  const counts = catalog?.counts.slots ?? {};
+
+  const equippedBadges = useMemo(() => {
+    const out: Array<{ key: string; label: string; remove: () => void }> = [];
+    const nameOf = (id: string | null) =>
+      id ? catalog?.meshes.find((m) => m.id === id)?.name ?? id : null;
+    if (mhpacks.hatId) {
+      out.push({
+        key: 'hat',
+        label: `Chapéu: ${nameOf(mhpacks.hatId)}`,
+        remove: () => onPatchMhPacks({ hatId: null, hatMaterialId: null }),
+      });
+    }
+    if (mhpacks.eyewearId) {
+      out.push({
+        key: 'eyewear',
+        label: `Óculos: ${nameOf(mhpacks.eyewearId)}`,
+        remove: () => onPatchMhPacks({ eyewearId: null, eyewearMaterialId: null }),
+      });
+    }
+    if (mhpacks.glovesId) {
+      out.push({
+        key: 'gloves',
+        label: `Luvas: ${nameOf(mhpacks.glovesId)}`,
+        remove: () => onPatchMhPacks({ glovesId: null, glovesMaterialId: null }),
+      });
+    }
+    if (mhpacks.facewearId) {
+      out.push({
+        key: 'facewear',
+        label: `Máscara: ${nameOf(mhpacks.facewearId)}`,
+        remove: () => onPatchMhPacks({ facewearId: null, facewearMaterialId: null }),
+      });
+    }
+    for (const acc of mhpacks.accessories) {
+      out.push({
+        key: `acc:${acc.id}`,
+        label: nameOf(acc.id) ?? acc.id,
+        remove: () =>
+          onPatchMhPacks({
+            accessories: mhpacks.accessories.filter((a) => a.id !== acc.id),
+          }),
+      });
+    }
+    return out;
+  }, [catalog, mhpacks, onPatchMhPacks]);
+
+  const multiIds = useMemo(() => mhpacks.accessories.map((a) => a.id), [mhpacks.accessories]);
+  const multiMaterials = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    for (const a of mhpacks.accessories) map[a.id] = a.materialId ?? null;
+    return map;
+  }, [mhpacks.accessories]);
+
+  const singleId =
+    category === 'hat'
+      ? mhpacks.hatId
+      : category === 'eyewear'
+        ? mhpacks.eyewearId
+        : category === 'gloves'
+          ? mhpacks.glovesId
+          : category === 'facewear'
+            ? mhpacks.facewearId
+            : null;
+  const singleMatId =
+    category === 'hat'
+      ? mhpacks.hatMaterialId
+      : category === 'eyewear'
+        ? mhpacks.eyewearMaterialId
+        : category === 'gloves'
+          ? mhpacks.glovesMaterialId
+          : category === 'facewear'
+            ? mhpacks.facewearMaterialId
+            : null;
+
+  return (
+    <div className="space-y-2.5">
+      {equippedBadges.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {equippedBadges.map((b) => (
+            <span
+              key={b.key}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e6f4f0] dark:bg-teal-950/60 text-[#0f6858] dark:text-teal-300 text-[10px] font-medium"
+            >
+              <span className="max-w-36 truncate">{b.label}</span>
+              <button
+                type="button"
+                onClick={b.remove}
+                aria-label={`Remover ${b.label}`}
+                className="hover:text-rose-500"
+              >
+                <X size={10} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-white/5 p-0.5 rounded-lg">
+        {(
+          [
+            ['hat', `Chapéu (${counts.hat ?? 62})`],
+            ['eyewear', `Óculos (${counts.eyewear ?? 15})`],
+            ['gloves', `Luvas (${counts.gloves ?? 16})`],
+            ['facewear', `Rosto (${counts.facewear ?? 2})`],
+            ['accessory', `Extra (${counts.accessory ?? 43})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setCategory(id)}
+            className={`py-1 px-0.5 text-[9.5px] font-medium rounded-md truncate transition-colors ${
+              category === id
+                ? 'bg-white dark:bg-[#191f2b] text-[#0f6858] dark:text-teal-300 shadow-xs'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {category === 'accessory' ? (
+        <MhPackAssetPicker
+          label="Acessórios (múltipla escolha)"
+          items={items}
+          selectedId={null}
+          multiSelectedIds={multiIds}
+          multiMaterials={multiMaterials}
+          loading={loading}
+          onSelect={() => {}}
+          onToggleMulti={(item) => {
+            const exists = mhpacks.accessories.some((a) => a.id === item.id);
+            onPatchMhPacks({
+              accessories: exists
+                ? mhpacks.accessories.filter((a) => a.id !== item.id)
+                : [...mhpacks.accessories, { id: item.id, materialId: item.defaultMaterialId ?? null }],
+            });
+          }}
+          onSelectMultiMaterial={(id, matId) => {
+            onPatchMhPacks({
+              accessories: mhpacks.accessories.map((a) =>
+                a.id === id ? { ...a, materialId: matId } : a
+              ),
+            });
+          }}
+        />
+      ) : (
+        <MhPackAssetPicker
+          label={
+            category === 'hat'
+              ? 'Chapéu / Capacete'
+              : category === 'eyewear'
+                ? 'Óculos / Visor'
+                : category === 'gloves'
+                  ? 'Luvas'
+                  : 'Máscara facial'
+          }
+          items={items}
+          selectedId={singleId}
+          selectedMaterialId={singleMatId}
+          nullable
+          nullLabel="Nenhum"
+          loading={loading}
+          onSelect={(id, mat) => {
+            if (category === 'hat') onPatchMhPacks({ hatId: id, hatMaterialId: mat ?? null });
+            else if (category === 'eyewear') onPatchMhPacks({ eyewearId: id, eyewearMaterialId: mat ?? null });
+            else if (category === 'gloves') onPatchMhPacks({ glovesId: id, glovesMaterialId: mat ?? null });
+            else onPatchMhPacks({ facewearId: id, facewearMaterialId: mat ?? null });
+          }}
+          onSelectMaterial={(mat) => {
+            if (category === 'hat') onPatchMhPacks({ hatMaterialId: mat });
+            else if (category === 'eyewear') onPatchMhPacks({ eyewearMaterialId: mat });
+            else if (category === 'gloves') onPatchMhPacks({ glovesMaterialId: mat });
+            else onPatchMhPacks({ facewearMaterialId: mat });
+          }}
+        />
+      )}
+    </div>
+  );
+};

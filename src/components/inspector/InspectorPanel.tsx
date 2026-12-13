@@ -1,5 +1,16 @@
-import React from 'react';
-import { ArrowsInSimple, ArrowsOutSimple } from '@phosphor-icons/react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  Bone,
+  Cube,
+  DiceFive,
+  Person,
+  Scissors,
+  SidebarSimple,
+  Smiley,
+  TShirt,
+} from '@phosphor-icons/react';
 import { ColorPalette } from '../../core/catalog';
 import { adaptCharacterToGender } from '../../core/prng';
 import {
@@ -13,6 +24,7 @@ import {
 } from '../../types/character';
 import { AccordionSection } from '../InspectorControls';
 import { AccordionId, getSectionMeta, isEverySectionOpen } from './sectionMeta';
+import { INSPECTOR_TABS, InspectorTabId, SearchFocusRequest } from './tabs';
 import { useSectionPatches } from './useSectionPatches';
 import { QuickExportFormat } from './types';
 import { AssetTypeSection } from './sections/AssetTypeSection';
@@ -54,7 +66,25 @@ export interface InspectorPanelProps {
   onChangeShader: (shader: ShaderId) => void;
   onOpenExportModal: () => void;
   onQuickExportFormat: (format: QuickExportFormat) => void;
+  /** Optional controlled tab (global search) + header actions. */
+  activeTab?: InspectorTabId;
+  onTabChange?: (tab: InspectorTabId) => void;
+  onRandomizeAll?: () => void;
+  onCollapseInspector?: () => void;
+  focusRequest?: SearchFocusRequest | null;
+  onOpenCredits?: () => void;
 }
+
+const TAB_ICONS: Record<InspectorTabId, React.ReactNode> = {
+  modelos: <Cube size={16} />,
+  corpo: <Person size={16} />,
+  rosto: <Smiley size={16} />,
+  cabelo: <Scissors size={16} />,
+  vestuario: <TShirt size={16} />,
+  rig: <Bone size={16} />,
+};
+
+const FLASH_MS = 1800;
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   config,
@@ -78,10 +108,47 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChangeShader,
   onOpenExportModal,
   onQuickExportFormat,
+  activeTab,
+  onTabChange,
+  onRandomizeAll,
+  onCollapseInspector,
+  focusRequest,
+  onOpenCredits,
 }) => {
-  const { patch, patchJoint, patchExpression } = useSectionPatches(onUpdateConfig);
+  const { patch, patchJoint, patchExpression, patchMhTarget, resetMhTargets } = useSectionPatches(onUpdateConfig);
+  const [internalTab, setInternalTab] = useState<InspectorTabId>('modelos');
+  // Free layering is the default: picking a second item in a category stacks it as an
+  // extra layer instead of silently replacing the equipped piece. The toggle opts back
+  // into strict single-slot replacement.
+  const [clothingMultiLayer, setClothingMultiLayer] = useState(true);
+  const toggleClothingMultiLayer = () => setClothingMultiLayer((v) => !v);
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: InspectorTabId) => {
+    if (onTabChange) onTabChange(next);
+    else setInternalTab(next);
+  };
   const allExpanded = isEverySectionOpen(openAccordions);
   const isOpen = (id: AccordionId) => openAccordions.includes(id);
+  const asideRef = useRef<HTMLElement | null>(null);
+
+  // Global-search arrival: scroll to the control, flash it and focus its input.
+  useEffect(() => {
+    if (!focusRequest) return;
+    const timer = window.setTimeout(() => {
+      const root = asideRef.current;
+      if (!root) return;
+      const holder = root.querySelector<HTMLElement>(
+        `[data-focus-label="${CSS.escape(focusRequest.label)}"]`
+      );
+      if (!holder) return;
+      holder.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      holder.classList.add('studio-search-flash');
+      const field = holder.querySelector<HTMLElement>('input, select, button, textarea');
+      field?.focus({ preventScroll: true });
+      window.setTimeout(() => holder.classList.remove('studio-search-flash'), FLASH_MS);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [focusRequest]);
 
   const section = (id: AccordionId, content: React.ReactNode) => {
     const meta = getSectionMeta(id);
@@ -104,114 +171,267 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   };
 
+  const visibleSections: Record<AccordionId, React.ReactNode> = {
+    assetType: section(
+      'assetType',
+      <AssetTypeSection
+        value={config.assetCategory}
+        onChange={(assetCategory) => onUpdateConfig((prev) => ({ ...prev, assetCategory }))}
+      />
+    ),
+    artStyle: section('artStyle', <ArtStyleSection value={config.artStyle} onChange={onSelectArtStyle} />),
+    presets: section(
+      'presets',
+      <PresetsSection
+        config={config}
+        customPresets={customPresets}
+        onApplySeed={onApplySeed}
+        onApplyPreset={onApplyPreset}
+        onSaveCustomPreset={onSaveCustomPreset}
+        onDeleteCustomPreset={onDeleteCustomPreset}
+        onImportJson={onImportJson}
+        onApplyPalette={onApplyPalette}
+      />
+    ),
+    body: section(
+      'body',
+      <BodySection
+        artStyle={config.artStyle}
+        value={config.body}
+        mpfb2={config.mpfb2}
+        mhpacks={config.mhpacks}
+        onPatch={(patchValues) => patch('body', patchValues)}
+        onPatchMpfb2={(patchValues) => patch('mpfb2', patchValues)}
+        onPatchMhPacks={(patchValues) => patch('mhpacks', patchValues)}
+        onPatchMhTarget={patchMhTarget}
+        onResetMhTargets={resetMhTargets}
+        onGenderChange={(gender) => onUpdateConfig((prev) => adaptCharacterToGender(prev, gender))}
+        locks={locks}
+        onToggleLock={onToggleLock}
+      />
+    ),
+    head: section(
+      'head',
+      <HeadSection
+        artStyle={config.artStyle}
+        value={config.head}
+        mpfb2={config.mpfb2}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('head', values)}
+        onPatchMpfb2={(values) => patch('mpfb2', values)}
+        onPatchMhTarget={patchMhTarget}
+        onResetMhTargets={resetMhTargets}
+      />
+    ),
+    face: section(
+      'face',
+      <FaceSection
+        value={config.face}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('face', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+      />
+    ),
+    eyes: section(
+      'eyes',
+      <EyesSection
+        artStyle={config.artStyle}
+        value={config.eyes}
+        mpfb2={config.mpfb2}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('eyes', values)}
+        onPatchMpfb2={(values) => patch('mpfb2', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+        onExpressionChange={(expression) => patchExpression(expression, config.eyes.eyebrowStyle)}
+      />
+    ),
+    hair: section(
+      'hair',
+      <HairSection
+        value={config.hair}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('hair', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+      />
+    ),
+    top: section(
+      'top',
+      <TopSection
+        value={config.top}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('top', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+        multiLayer={clothingMultiLayer}
+        onToggleMultiLayer={toggleClothingMultiLayer}
+        locks={locks}
+        onToggleLock={onToggleLock}
+      />
+    ),
+    bottom: section(
+      'bottom',
+      <BottomSection
+        value={config.bottom}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('bottom', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+        multiLayer={clothingMultiLayer}
+        onToggleMultiLayer={toggleClothingMultiLayer}
+      />
+    ),
+    footwear: section(
+      'footwear',
+      <FootwearSection
+        value={config.footwear}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('footwear', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+        multiLayer={clothingMultiLayer}
+        onToggleMultiLayer={toggleClothingMultiLayer}
+      />
+    ),
+    accessories: section(
+      'accessories',
+      <AccessoriesSection
+        value={config.accessories}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('accessories', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+      />
+    ),
+    materials: section(
+      'materials',
+      <MaterialsSection
+        artStyle={config.artStyle}
+        value={config.materials}
+        mpfb2={config.mpfb2}
+        onPatch={(values) => patch('materials', values)}
+        onPatchMpfb2={(values) => patch('mpfb2', values)}
+        viewport={viewport}
+        onUpdateViewport={onUpdateViewport}
+      />
+    ),
+    shader: section(
+      'shader',
+      <ShaderSection value={config.shader} onPatch={(values) => patch('shader', values)} onChangeShader={onChangeShader} />
+    ),
+    rig: section(
+      'rig',
+      <RigSection
+        artStyle={config.artStyle}
+        value={config.rig}
+        mpfb2={config.mpfb2}
+        mhpacks={config.mhpacks}
+        onPatch={(values) => patch('rig', values)}
+        onPatchMpfb2={(values) => patch('mpfb2', values)}
+        onPatchMhPacks={(values) => patch('mhpacks', values)}
+        onPatchJoint={patchJoint}
+      />
+    ),
+    export: section(
+      'export',
+      <ExportSection
+        onQuickExportFormat={onQuickExportFormat}
+        onOpenExportModal={onOpenExportModal}
+        onOpenCredits={onOpenCredits}
+      />
+    ),
+  };
+
+  const activeTabMeta = INSPECTOR_TABS.find((candidate) => candidate.id === tab) ?? INSPECTOR_TABS[0];
+
   return (
     <aside
+      ref={asideRef}
       aria-label="Painel de personalização"
-      className="h-full flex flex-col bg-white dark:bg-[#14171C] border-l border-[#E2E5EA] dark:border-[#262B35] select-none"
+      className="h-full flex flex-col bg-slate-50 dark:bg-[#151a24] border-l border-slate-200/90 dark:border-white/10 select-none"
     >
-      <div className="h-9 shrink-0 flex items-center justify-between px-3 border-b border-[#E2E5EA] dark:border-[#262B35] bg-[#F8F9FB] dark:bg-[#171A21]">
-        <span className="text-[11.5px] font-semibold text-[#475569] dark:text-[#CBD5E1]">
-          Propriedades do Asset
-        </span>
-        <button
-          type="button"
-          onClick={() => onExpandCollapseAll(!allExpanded)}
-          title={allExpanded ? 'Recolher todos os grupos' : 'Expandir todos os grupos'}
-          aria-label={allExpanded ? 'Recolher todos os grupos' : 'Expandir todos os grupos'}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-medium text-[#64748B] hover:text-[#181A1F] dark:hover:text-white rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-        >
-          {allExpanded ? <ArrowsInSimple size={12} /> : <ArrowsOutSimple size={12} />}
-          <span>{allExpanded ? 'Recolher' : 'Expandir'}</span>
-        </button>
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 pt-3 pb-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-lg bg-white dark:bg-[#191f2b] border border-slate-200/90 dark:border-white/10 inline-flex items-center justify-center text-slate-500 dark:text-slate-300 shrink-0">
+            <Person size={16} />
+          </span>
+          <span className="leading-tight min-w-0">
+            <span className="block text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">
+              Personalização
+            </span>
+            <span className="block text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+              Configuração e personagem · {config.artStyle === 'mpfb2' ? 'MPFB2' : 'LowPolyRes'}
+            </span>
+          </span>
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {onRandomizeAll && (
+            <button
+              type="button"
+              onClick={onRandomizeAll}
+              title="Randomizar personagem (R)"
+              aria-label="Randomizar personagem"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0f6858] dark:hover:text-teal-300 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            >
+              <DiceFive size={16} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onExpandCollapseAll(!allExpanded)}
+            title={allExpanded ? 'Recolher todos os grupos' : 'Expandir todos os grupos'}
+            aria-label={allExpanded ? 'Recolher todos os grupos' : 'Expandir todos os grupos'}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          >
+            {allExpanded ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
+          </button>
+          {onCollapseInspector && (
+            <button
+              type="button"
+              onClick={onCollapseInspector}
+              title="Recolher painel"
+              aria-label="Recolher painel"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            >
+              <SidebarSimple size={15} />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto studio-scroll" tabIndex={0} aria-label="Seções de personalização">
-        {section(
-          'assetType',
-          <AssetTypeSection
-            value={config.assetCategory}
-            onChange={(assetCategory) => onUpdateConfig((prev) => ({ ...prev, assetCategory }))}
-          />
-        )}
-        {section('artStyle', <ArtStyleSection value={config.artStyle} onChange={onSelectArtStyle} />)}
-        {section(
-          'presets',
-          <PresetsSection
-            config={config}
-            customPresets={customPresets}
-            onApplySeed={onApplySeed}
-            onApplyPreset={onApplyPreset}
-            onSaveCustomPreset={onSaveCustomPreset}
-            onDeleteCustomPreset={onDeleteCustomPreset}
-            onImportJson={onImportJson}
-            onApplyPalette={onApplyPalette}
-          />
-        )}
-        {section(
-          'body',
-          <BodySection
-            value={config.body}
-            onPatch={(patchValues) => patch('body', patchValues)}
-            onGenderChange={(gender) => onUpdateConfig((prev) => adaptCharacterToGender(prev, gender))}
-            locks={locks}
-            onToggleLock={onToggleLock}
-          />
-        )}
-        {section('head', <HeadSection value={config.head} onPatch={(values) => patch('head', values)} />)}
-        {section('face', <FaceSection value={config.face} onPatch={(values) => patch('face', values)} />)}
-        {section(
-          'eyes',
-          <EyesSection
-            value={config.eyes}
-            onPatch={(values) => patch('eyes', values)}
-            onExpressionChange={(expression) => patchExpression(expression, config.eyes.eyebrowStyle)}
-          />
-        )}
-        {section('hair', <HairSection value={config.hair} onPatch={(values) => patch('hair', values)} />)}
-        {section(
-          'top',
-          <TopSection
-            value={config.top}
-            onPatch={(values) => patch('top', values)}
-            locks={locks}
-            onToggleLock={onToggleLock}
-          />
-        )}
-        {section('bottom', <BottomSection value={config.bottom} onPatch={(values) => patch('bottom', values)} />)}
-        {section('footwear', <FootwearSection value={config.footwear} onPatch={(values) => patch('footwear', values)} />)}
-        {section('accessories', <AccessoriesSection value={config.accessories} onPatch={(values) => patch('accessories', values)} />)}
-        {section(
-          'materials',
-          <MaterialsSection
-            value={config.materials}
-            onPatch={(values) => patch('materials', values)}
-            viewport={viewport}
-            onUpdateViewport={onUpdateViewport}
-          />
-        )}
-        {section(
-          'shader',
-          <ShaderSection
-            value={config.shader}
-            onPatch={(values) => patch('shader', values)}
-            onChangeShader={onChangeShader}
-          />
-        )}
-        {section(
-          'rig',
-          <RigSection
-            value={config.rig}
-            onPatch={(values) => patch('rig', values)}
-            onPatchJoint={patchJoint}
-          />
-        )}
-        {section(
-          'export',
-          <ExportSection
-            onQuickExportFormat={onQuickExportFormat}
-            onOpenExportModal={onOpenExportModal}
-          />
-        )}
+      <div
+        role="tablist"
+        aria-label="Abas de personalização"
+        className="shrink-0 grid grid-cols-6 border-b border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#151a24] px-1"
+      >
+        {INSPECTOR_TABS.map((entry) => {
+          const active = entry.id === tab;
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              id={`inspector-tab-${entry.id}`}
+              aria-selected={active}
+              aria-controls={`inspector-panel-${entry.id}`}
+              onClick={() => setTab(entry.id)}
+              className={`flex flex-col items-center gap-0.5 py-2 -mb-px border-b-2 transition-colors ${
+                active
+                  ? 'border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300'
+                  : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
+            >
+              {TAB_ICONS[entry.id]}
+              <span className="text-[9.5px] font-semibold leading-none">{entry.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`inspector-panel-${activeTabMeta.id}`}
+        aria-labelledby={`inspector-tab-${activeTabMeta.id}`}
+        className="flex-1 overflow-y-auto studio-scroll px-3 py-3 space-y-3"
+        tabIndex={0}
+        aria-label="Seções de personalização"
+      >
+        {activeTabMeta.sections.map((id) => visibleSections[id])}
       </div>
     </aside>
   );

@@ -16,7 +16,7 @@ export const ArtStyleSection: React.FC<ArtStyleSectionProps> = ({ value, onChang
       <ThumbnailGridField
         label="Direção artística e geometria"
         kind="artStyle"
-        columns={1}
+        columns={2}
         value={value}
         options={ART_STYLES.map((style) => ({
           id: style.id,

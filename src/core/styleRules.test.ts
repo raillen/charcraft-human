@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CHARACTER_CONFIG } from './catalog';
 import { applyArtStyleIdentity } from './prng';
-import { getStyleRules, MAKEHUMAN_RULES } from './styleRules';
+import { getStyleRules, LOWPOLYRES_RULES, MPFB2_RULES } from './styleRules';
 
-test('MakeHuman style pools stay valid across gender presentations', () => {
-  assert.deepEqual(MAKEHUMAN_RULES.headShapePool('feminine'), ['oval']);
-  assert.deepEqual(MAKEHUMAN_RULES.eyeStylePool('masculine'), ['expressive', 'minimal', 'determined']);
-  assert.deepEqual(MAKEHUMAN_RULES.eyebrowStylePool('feminine'), ['arched', 'natural', 'thin']);
-  assert.deepEqual(MAKEHUMAN_RULES.eyebrowStylePool('masculine'), ['natural', 'thick', 'arched']);
+test('MPFB2 and LowPolyRes style pools stay valid across gender presentations', () => {
+  assert.ok(MPFB2_RULES.headShapePool('feminine').includes('oval'));
+  assert.ok(MPFB2_RULES.headShapePool('feminine').length >= 3);
+  assert.deepEqual(LOWPOLYRES_RULES.headShapePool('feminine'), ['oval']);
+  assert.deepEqual(MPFB2_RULES.eyeStylePool('masculine'), ['expressive', 'minimal', 'determined']);
+  assert.deepEqual(MPFB2_RULES.eyebrowStylePool('feminine'), ['arched', 'natural', 'thin']);
+  assert.deepEqual(MPFB2_RULES.eyebrowStylePool('masculine'), ['natural', 'thick', 'arched']);
 });
 
-test('applyArtStyleIdentity restores MakeHuman texture, shader, and eye defaults', () => {
+test('applyArtStyleIdentity restores MPFB2 and LowPolyRes texture, shader, and eye defaults', () => {
   const dirty = structuredClone(DEFAULT_CHARACTER_CONFIG);
   dirty.materials.textureResolution = 64;
   dirty.materials.textureFilter = 'nearest';
@@ -20,22 +22,30 @@ test('applyArtStyleIdentity restores MakeHuman texture, shader, and eye defaults
   dirty.eyes.eyeStyle = 'pixel';
   dirty.eyes.eyebrowStyle = 'pixel';
 
-  const mh = applyArtStyleIdentity(dirty, 'makehuman');
-  assert.equal(mh.artStyle, 'makehuman');
-  assert.equal(mh.materials.textureResolution, 512);
-  assert.equal(mh.materials.textureFilter, 'linear');
-  assert.equal(mh.materials.polyDensity, 1.0);
-  assert.equal(mh.shader.activeShader, 'standard');
-  assert.equal(mh.shader.aoStrength, 0.5);
-  assert.equal(mh.eyes.eyeStyle, 'expressive');
-  assert.equal(mh.eyes.eyebrowStyle, 'natural');
+  const mpfb2 = applyArtStyleIdentity(dirty, 'mpfb2');
+  assert.equal(mpfb2.artStyle, 'mpfb2');
+  assert.equal(mpfb2.materials.textureResolution, 1024);
+  assert.equal(mpfb2.materials.textureFilter, 'linear');
+  assert.equal(mpfb2.materials.polyDensity, 1.0);
+  assert.equal(mpfb2.shader.activeShader, 'standard');
+  assert.equal(mpfb2.shader.aoStrength, 0.5);
+  assert.equal(mpfb2.eyes.eyeStyle, 'expressive');
+  assert.equal(mpfb2.eyes.eyebrowStyle, 'natural');
+
+  const lowpolyres = applyArtStyleIdentity(dirty, 'lowpolyres');
+  assert.equal(lowpolyres.artStyle, 'lowpolyres');
+  assert.equal(lowpolyres.materials.textureResolution, 512);
+  assert.equal(lowpolyres.materials.textureFilter, 'linear');
+  assert.equal(lowpolyres.shader.activeShader, 'standard');
 });
 
-test('MakeHuman capability flags match realistic style pack contract', () => {
-  const rules = getStyleRules('makehuman');
-  assert.equal(rules.baseMeshPreview, true);
-  assert.equal(rules.restoreHiResOnLeaveRetro, true);
-  assert.equal(rules.blocky, false);
-  assert.equal(rules.showWardrobe, false);
-  assert.equal(rules.poseCollision, false);
+test('MPFB2 and LowPolyRes capability flags match style pack contract', () => {
+  for (const id of ['mpfb2', 'lowpolyres'] as const) {
+    const rules = getStyleRules(id);
+    assert.equal(rules.baseMeshPreview, true);
+    assert.equal(rules.restoreHiResOnLeaveRetro, true);
+    assert.equal(rules.blocky, false);
+    assert.equal(rules.showWardrobe, false);
+    assert.equal(rules.poseCollision, false);
+  }
 });

@@ -1,45 +1,144 @@
-import React from 'react';
-import { PATTERN_OPTIONS, TOP_OPTIONS } from '../../../core/catalog';
-import { TopClothingParams } from '../../../types/character';
-import { ColorField, SliderField, SwitchField, ThumbnailGridField } from '../../InspectorControls';
+import React, { useMemo, useState } from 'react';
+import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
+import { MhPacksParams, TopClothingParams } from '../../../types/character';
+import { MhPackAssetPicker } from '../../controls/MhPackAssetPicker';
 import { LockProps, SliceSectionProps } from '../types';
+import {
+  EquippedClothingBar,
+  getCombinedClothingSelection,
+  toggleCombinedClothingItem,
+  updateCombinedClothingMaterial,
+} from './EquippedClothingBar';
 
-interface TopSectionProps extends SliceSectionProps<TopClothingParams>, LockProps {}
+interface TopSectionProps extends SliceSectionProps<TopClothingParams>, LockProps {
+  mhpacks: MhPacksParams;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+  multiLayer?: boolean;
+  onToggleMultiLayer?: () => void;
+}
 
-export const TopSection: React.FC<TopSectionProps> = ({ value, onPatch, locks, onToggleLock }) => (
-  <>
-    <ThumbnailGridField
-      label="Peça superior"
-      kind="top"
-      columns={3}
-      accent={value.primaryColor}
-      value={value.style}
-      options={TOP_OPTIONS}
-      onChange={(style) => onPatch({ style })}
-    />
-    <ThumbnailGridField
-      label="Tecido / Estampa"
-      kind="pattern"
-      columns={4}
-      accent={value.primaryColor}
-      value={value.pattern}
-      options={PATTERN_OPTIONS}
-      onChange={(pattern) => onPatch({ pattern })}
-    />
-    <ColorField
-      label="Cor principal"
-      value={value.primaryColor}
-      locked={Boolean(locks['top.primaryColor'])}
-      onToggleLock={() => onToggleLock('top.primaryColor')}
-      onChange={(primaryColor) => onPatch({ primaryColor })}
-    />
-    <ColorField label="Cor secundária" value={value.secondaryColor} onChange={(secondaryColor) => onPatch({ secondaryColor })} />
-    <ColorField label="Cor de detalhe" value={value.accentColor} onChange={(accentColor) => onPatch({ accentColor })} />
-    <SliderField label="Comprimento manga" value={value.sleeveLength} min={0} max={1} defaultValue={0.92} onChange={(sleeveLength) => onPatch({ sleeveLength })} />
-    <SliderField label="Caimento / Volume" value={value.fit} min={0} max={1} defaultValue={0.45} onChange={(fit) => onPatch({ fit })} />
-    <SliderField label="Rugosidade tecido" value={value.materialRoughness} min={0.1} max={1} defaultValue={0.72} onChange={(materialRoughness) => onPatch({ materialRoughness })} />
-    <SliderField label="Metálico" value={value.materialMetalness} min={0} max={1} defaultValue={0.05} onChange={(materialMetalness) => onPatch({ materialMetalness })} />
-    <SwitchField label="Detalhe de gola" checked={value.collarDetail} onChange={(collarDetail) => onPatch({ collarDetail })} />
-    <SwitchField label="Bolso frontal" checked={value.pocketDetail} onChange={(pocketDetail) => onPatch({ pocketDetail })} />
-  </>
-);
+type TopCategory = 'top' | 'dress' | 'suit';
+
+export const TopSection: React.FC<TopSectionProps> = ({
+  mhpacks,
+  onPatchMhPacks,
+  multiLayer: controlledMultiLayer,
+  onToggleMultiLayer,
+}) => {
+  const { catalog, loading } = useMhPackCatalog();
+  const [category, setCategory] = useState<TopCategory>(() =>
+    mhpacks.suitId ? 'suit' : mhpacks.dressId ? 'dress' : 'top'
+  );
+  const [localMultiLayer, setLocalMultiLayer] = useState(true);
+  const multiLayer = controlledMultiLayer ?? localMultiLayer;
+  const toggleMultiLayer = onToggleMultiLayer ?? (() => setLocalMultiLayer((v) => !v));
+
+  const items = useMemo(
+    () => (catalog ? catalog.meshes.filter((m) => m.slot === category) : []),
+    [catalog, category]
+  );
+
+  const counts = catalog?.counts.slots ?? {};
+
+  const selectedId =
+    category === 'top' ? mhpacks.topId : category === 'dress' ? mhpacks.dressId : mhpacks.suitId;
+  const selectedMaterialId =
+    category === 'top'
+      ? mhpacks.topMaterialId
+      : category === 'dress'
+        ? mhpacks.dressMaterialId
+        : mhpacks.suitMaterialId;
+
+  const { selectedIds, materialsById } = useMemo(
+    () => getCombinedClothingSelection(mhpacks, category, items),
+    [mhpacks, category, items]
+  );
+
+  const handleSelect = (id: string | null, defaultMat?: string | null) => {
+    const nextMat = id ? (defaultMat ?? null) : null;
+    if (category === 'top') {
+      onPatchMhPacks({ topId: id, topMaterialId: nextMat });
+    } else if (category === 'dress') {
+      onPatchMhPacks({ dressId: id, dressMaterialId: nextMat });
+    } else {
+      onPatchMhPacks({ suitId: id, suitMaterialId: nextMat });
+    }
+  };
+
+  const handleSelectMaterial = (matId: string | null) => {
+    if (category === 'top') onPatchMhPacks({ topMaterialId: matId });
+    else if (category === 'dress') onPatchMhPacks({ dressMaterialId: matId });
+    else onPatchMhPacks({ suitMaterialId: matId });
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <EquippedClothingBar
+        catalog={catalog}
+        mhpacks={mhpacks}
+        multiLayer={multiLayer}
+        onToggleMultiLayer={toggleMultiLayer}
+        onPatchMhPacks={onPatchMhPacks}
+      />
+
+      <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-white/5 p-0.5 rounded-lg">
+        {(
+          [
+            ['top', `Blusas (${counts.top ?? 43})`],
+            ['dress', `Vestidos (${counts.dress ?? 62})`],
+            ['suit', `Trajes (${counts.suit ?? 49})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setCategory(id)}
+            className={`py-1 text-[10.5px] font-medium rounded-md transition-colors ${
+              category === id
+                ? 'bg-white dark:bg-[#191f2b] text-[#0f6858] dark:text-teal-300 shadow-xs'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {multiLayer ? (
+        <MhPackAssetPicker
+          label={
+            category === 'top'
+              ? 'Peças superiores (camadas livres)'
+              : category === 'dress'
+                ? 'Vestidos (camadas livres)'
+                : 'Trajes (camadas livres)'
+          }
+          items={items}
+          selectedId={null}
+          multiSelectedIds={selectedIds}
+          multiMaterials={materialsById}
+          loading={loading}
+          onSelect={() => {}}
+          onToggleMulti={(item) =>
+            onPatchMhPacks(toggleCombinedClothingItem(mhpacks, category, items, item))
+          }
+          onSelectMultiMaterial={(id, matId) =>
+            onPatchMhPacks(updateCombinedClothingMaterial(mhpacks, category, id, matId))
+          }
+        />
+      ) : (
+        <MhPackAssetPicker
+          label={category === 'top' ? 'Peça superior' : category === 'dress' ? 'Vestido' : 'Traje completo'}
+          items={items}
+          selectedId={selectedId}
+          selectedMaterialId={selectedMaterialId}
+          nullable
+          nullLabel="Nenhuma peça"
+          loading={loading}
+          onSelect={handleSelect}
+          onSelectMaterial={handleSelectMaterial}
+        />
+      )}
+    </div>
+  );
+};

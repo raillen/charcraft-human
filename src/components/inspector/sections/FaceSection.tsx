@@ -1,9 +1,28 @@
-import React from 'react';
-import { FaceDetailsParams } from '../../../types/character';
+import React, { useMemo } from 'react';
+import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
+import { FaceDetailsParams, MhPacksParams } from '../../../types/character';
 import { ColorField, SegmentedField, SelectField, SliderField } from '../../InspectorControls';
+import { MhPackAssetPicker } from '../../controls/MhPackAssetPicker';
 import { SliceSectionProps } from '../types';
 
-export const FaceSection: React.FC<SliceSectionProps<FaceDetailsParams>> = ({ value, onPatch }) => (
+interface FaceSectionProps extends SliceSectionProps<FaceDetailsParams> {
+  mhpacks: MhPacksParams;
+  onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+}
+
+export const FaceSection: React.FC<FaceSectionProps> = ({
+  value,
+  mhpacks,
+  onPatch,
+  onPatchMhPacks,
+}) => {
+  const { catalog, loading } = useMhPackCatalog();
+  const facialHairItems = useMemo(
+    () => (catalog ? catalog.meshes.filter((m) => m.slot === 'facialhair') : []),
+    [catalog]
+  );
+
+  return (
   <>
     <SegmentedField
       label="Técnica facial"
@@ -74,5 +93,19 @@ export const FaceSection: React.FC<SliceSectionProps<FaceDetailsParams>> = ({ va
       onChange={(facialHair) => onPatch({ facialHair })}
     />
     <ColorField label="Cor da barba" value={value.facialHairColor} onChange={(facialHairColor) => onPatch({ facialHairColor })} />
+    <MhPackAssetPicker
+      label="Barba e Bigode 3D (Pack MakeHuman)"
+      items={facialHairItems}
+      selectedId={mhpacks.facialhairId}
+      selectedMaterialId={mhpacks.facialhairMaterialId}
+      nullable
+      nullLabel="Sem barba 3D"
+      loading={loading}
+      onSelect={(facialhairId, defaultMat) =>
+        onPatchMhPacks({ facialhairId, facialhairMaterialId: defaultMat ?? null })
+      }
+      onSelectMaterial={(facialhairMaterialId) => onPatchMhPacks({ facialhairMaterialId })}
+    />
   </>
-);
+  );
+};

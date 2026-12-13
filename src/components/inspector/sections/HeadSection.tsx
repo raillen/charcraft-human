@@ -1,7 +1,17 @@
 import React from 'react';
-import { HeadParams } from '../../../types/character';
-import { SliderField } from '../../InspectorControls';
+import { ArtStyleId, HeadParams, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import { SelectField, SliderField } from '../../InspectorControls';
+import { MhPackTargetGroup } from '../../controls/MhPackTargetGroup';
 import { SliceSectionProps } from '../types';
+
+interface HeadSectionProps extends SliceSectionProps<HeadParams> {
+  artStyle: ArtStyleId;
+  mpfb2: Mpfb2Params;
+  mhpacks: MhPacksParams;
+  onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
+  onPatchMhTarget: (targetId: string, weight: number) => void;
+  onResetMhTargets: () => void;
+}
 
 const GroupHeader: React.FC<{ title: string }> = ({ title }) => (
   <div className="pt-2.5 pb-1 mt-1 border-t border-[#E2E5EA] dark:border-[#262B35] text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
@@ -9,9 +19,37 @@ const GroupHeader: React.FC<{ title: string }> = ({ title }) => (
   </div>
 );
 
-export const HeadSection: React.FC<SliceSectionProps<HeadParams>> = ({ value, onPatch }) => (
+export const HeadSection: React.FC<HeadSectionProps> = ({
+  artStyle,
+  value,
+  mpfb2,
+  mhpacks,
+  onPatch,
+  onPatchMpfb2,
+  onPatchMhTarget,
+  onResetMhTargets,
+}) => (
   <>
     <GroupHeader title="Crânio & Proporções Faciais" />
+    {artStyle === 'mpfb2' && (
+      <>
+        <SelectField
+          label="Formato craniano (MPFB2)"
+          value={value.headShape}
+          options={[
+            { id: 'oval', label: 'Oval' },
+            { id: 'round', label: 'Redondo' },
+            { id: 'square', label: 'Quadrado' },
+            { id: 'diamond', label: 'Diamante' },
+            { id: 'heart', label: 'Triangular invertido' },
+            { id: 'rectangle', label: 'Retangular' },
+            { id: 'triangle', label: 'Triangular' },
+          ]}
+          onChange={(headShape) => onPatch({ headShape })}
+        />
+        <SliderField label="Assimetria facial natural" value={mpfb2.asymmetry} min={0} max={1} defaultValue={0.15} onChange={(asymmetry) => onPatchMpfb2({ asymmetry })} />
+      </>
+    )}
     <SliderField label="Altura da cabeça" value={value.faceHeight} min={0.86} max={1.16} defaultValue={1} onChange={(faceHeight) => onPatch({ faceHeight })} />
     <SliderField label="Largura do rosto" value={value.faceWidth} min={0.8} max={1.2} defaultValue={1} onChange={(faceWidth) => onPatch({ faceWidth })} />
     <SliderField label="Profundidade facial" value={value.faceDepth} min={0.85} max={1.15} defaultValue={1} onChange={(faceDepth) => onPatch({ faceDepth })} />
@@ -40,5 +78,14 @@ export const HeadSection: React.FC<SliceSectionProps<HeadParams>> = ({ value, on
     <SliderField label="Tamanho das orelhas" value={value.earSize} min={0.6} max={1.4} defaultValue={1} onChange={(earSize) => onPatch({ earSize })} />
     <SliderField label="Inclinação das orelhas" value={value.earTilt} min={-15} max={15} step={1} unit="°" defaultValue={0} onChange={(earTilt) => onPatch({ earTilt })} />
     <SliderField label="Projeção das orelhas" value={value.earForward} min={-1} max={1} defaultValue={0} onChange={(earForward) => onPatch({ earForward })} />
+
+    <MhPackTargetGroup
+      title="Morphs Faciais & Criatura (MakeHuman)"
+      morphTargets={mhpacks.morphTargets}
+      allowedSubdirs={['animal', 'ears', 'nose', 'cheek', 'faceunits', 'visemes']}
+      defaultSubdir="animal"
+      onPatchTarget={onPatchMhTarget}
+      onResetAll={onResetMhTargets}
+    />
   </>
 );

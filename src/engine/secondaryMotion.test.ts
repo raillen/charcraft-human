@@ -17,9 +17,11 @@ import { disposeObject3D } from './dispose';
 import { createHumanoidRig, evaluateRigPose, resetRigToRestPose } from './rigSystem';
 import { applySecondaryMotion, createMotionState, hairMotionTarget, stepHairMotion } from './secondaryMotion';
 import { createStyledMaterial, DEFAULT_SCENE_LIGHT_STATE } from './shaderSystem';
-import { ensureMakeHumanTestProvider } from './styles/makehuman/testProvider';
+import { ensureLowPolyResTestProvider } from './styles/lowpolyres/testProvider';
+import { ensureMpfb2TestProvider } from './styles/mpfb2/testProvider';
 
-ensureMakeHumanTestProvider();
+ensureMpfb2TestProvider();
+ensureLowPolyResTestProvider();
 
 const neutralJoints = structuredClone(DEFAULT_CHARACTER_CONFIG.rig.customJoints);
 
@@ -190,6 +192,7 @@ test('cape is skinned, collides with the legs and bends from the shoulders', () 
 
 test('long hair bends at the tips while the rooted crown stays fixed', () => {
   const config = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  config.mhpacks.enabled = false;
   config.hair.style = 'long_straight';
   config.hair.length = 1.2;
   config.rig.animation = 'run';
