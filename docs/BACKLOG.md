@@ -5,7 +5,7 @@ Lista viva de pendências. Itens marcados como **PENDENTE** não são o foco atu
 ## Deploy e CI
 
 - [x] GitHub Pages via Actions (`.github/workflows/deploy-pages.yml`): build com `--base=/charcraft-human/`, artefato `dist` via `upload-pages-artifact`. Entra em vigor quando o PR da branch `feat/mpfb2-mhpacks-clipping-perf` for mergeado na `main` (workflow dispara em push na `main` ou manual via `workflow_dispatch`).
-- [ ] CI de testes em PRs (typecheck + suíte; hoje a suíte completa leva ~8–10 min — avaliar job separado do deploy, sem bloquear o Pages).
+- [x] CI de testes em PRs/push na `main` (`.github/workflows/ci.yml`): typecheck + suíte completa em job separado do deploy (timeout 40 min; suíte local ~10 min).
 - [ ] Assets de ~375 MB em `public/` no histórico git: avaliar Git LFS ou CDN para uploads de Pages mais rápidos (artefato atual sobe tudo a cada deploy).
 
 ## Em andamento — Style packs (ADR-001 / ADR-002)
