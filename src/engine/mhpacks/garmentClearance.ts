@@ -11,11 +11,23 @@ export interface SurfaceAccel {
   positions: Float32Array;
   normals: Float32Array;
   triangles: Uint32Array;
+  /** Unused by the BVH; kept so existing callers that pass a tuning value still compile. */
   cellSize: number;
-  cellMap: Map<number, number[]>;
+  /** Triangle BVH used by `queryClosestSurface`. */
+  bvh: SurfaceBvh;
+  /** Per-triangle AABB `[minX, minY, minZ, maxX, maxY, maxZ]` for cheap distance lower bounds. */
+  triBounds: Float32Array;
   boundaryVerts: Uint8Array;
   boundaryVertIndices: Int32Array;
   boundarySurfaceDist?: Float32Array;
+}
+
+export interface SurfaceBvh {
+  nodeBounds: Float32Array;
+  nodeData: Int32Array;
+  nodeCount: number;
+  /** Triangle indices in leaf order. */
+  order: Int32Array;
 }
 
 export interface ClosestSurfaceHit {
@@ -71,13 +83,6 @@ const CLEARANCE_BY_SLOT: Partial<Record<MhPackSlotId, number>> = {
   facewear: 0.0022,
   accessory: 0.0020,
 };
-
-function packCellKey(ix: number, iy: number, iz: number): number {
-  const bx = (ix + 512) & 0x3ff;
-  const by = (iy + 512) & 0x3ff;
-  const bz = (iz + 512) & 0x3ff;
-  return bx * 1048576 + by * 1024 + bz;
-}
 
 /**
  * Computes welded smooth unit vertex normals directly on a compact indexed triangle mesh.
@@ -279,7 +284,9 @@ function detectBoundaryVertices(
 }
 
 /**
- * Builds a spatial hash grid over triangle AABBs for fast closest-point queries.
+ * Builds a bounding-volume hierarchy over the surface triangles for exact, fast closest-point
+ * queries. `cellSize` is accepted for call-site compatibility with the former uniform grid but
+ * no longer affects results or speed.
  */
 export function buildSurfaceAccel(
   positions: Float32Array,
@@ -300,42 +307,23 @@ export function buildSurfaceAccel(
         boundarySurfaceDist: undefined,
       };
 
-  const cellMap = new Map<number, number[]>();
-  const invCell = 1 / cellSize;
   const triCount = triangles.length / 3;
-
+  const triBounds = new Float32Array(triCount * 6);
+  const centroids = new Float32Array(triCount * 3);
   for (let ti = 0; ti < triCount; ti++) {
     const a = triangles[ti * 3] * 3;
     const b = triangles[ti * 3 + 1] * 3;
     const c = triangles[ti * 3 + 2] * 3;
-
-    const minX = Math.floor(Math.min(positions[a], positions[b], positions[c]) * invCell);
-    const maxX = Math.floor(Math.max(positions[a], positions[b], positions[c]) * invCell);
-    const minY = Math.floor(
-      Math.min(positions[a + 1], positions[b + 1], positions[c + 1]) * invCell
-    );
-    const maxY = Math.floor(
-      Math.max(positions[a + 1], positions[b + 1], positions[c + 1]) * invCell
-    );
-    const minZ = Math.floor(
-      Math.min(positions[a + 2], positions[b + 2], positions[c + 2]) * invCell
-    );
-    const maxZ = Math.floor(
-      Math.max(positions[a + 2], positions[b + 2], positions[c + 2]) * invCell
-    );
-
-    for (let ix = minX; ix <= maxX; ix++) {
-      for (let iy = minY; iy <= maxY; iy++) {
-        for (let iz = minZ; iz <= maxZ; iz++) {
-          const key = packCellKey(ix, iy, iz);
-          let list = cellMap.get(key);
-          if (!list) {
-            list = [];
-            cellMap.set(key, list);
-          }
-          list.push(ti);
-        }
-      }
+    const o = ti * 6;
+    for (let k = 0; k < 3; k++) {
+      const va = positions[a + k];
+      const vb = positions[b + k];
+      const vc = positions[c + k];
+      const mn = Math.min(va, vb, vc);
+      const mx = Math.max(va, vb, vc);
+      triBounds[o + k] = mn;
+      triBounds[o + 3 + k] = mx;
+      centroids[ti * 3 + k] = (mn + mx) * 0.5;
     }
   }
 
@@ -344,11 +332,188 @@ export function buildSurfaceAccel(
     normals,
     triangles,
     cellSize,
-    cellMap,
+    bvh: buildTriangleBvh(triCount, triBounds, centroids),
+    triBounds,
     boundaryVerts,
     boundaryVertIndices,
     boundarySurfaceDist,
   };
+}
+
+const BVH_LEAF_SIZE = 4;
+
+/**
+ * Median-split BVH in depth-first layout: the left child of interior node `n` is `n + 1`,
+ * `nodeData[2n]` holds the right child (interior) or first `order` slot (leaf), and
+ * `nodeData[2n + 1]` holds the leaf triangle count (0 for interior nodes).
+ */
+function buildTriangleBvh(triCount: number, triBounds: Float32Array, centroids: Float32Array): SurfaceBvh {
+  const order = new Int32Array(triCount);
+  for (let i = 0; i < triCount; i++) order[i] = i;
+  const maxNodes = Math.max(1, 2 * triCount);
+  const nodeBounds = new Float32Array(maxNodes * 6);
+  const nodeData = new Int32Array(maxNodes * 2);
+  let nodeCount = 0;
+  if (triCount === 0) return { nodeBounds, nodeData, nodeCount, order };
+
+  // Work items are (start, end, parentWaitingForRightChild). The left range is pushed last so
+  // it is popped next and lands at index n + 1; the right child is allocated (and patched into
+  // its parent) once the whole left subtree has been emitted.
+  const stack = new Int32Array(3 * 128);
+  let sp = 0;
+  stack[sp++] = 0;
+  stack[sp++] = triCount;
+  stack[sp++] = -1;
+  while (sp > 0) {
+    const parent = stack[--sp];
+    const end = stack[--sp];
+    const start = stack[--sp];
+    const n = nodeCount++;
+    if (parent >= 0) nodeData[parent * 2] = n;
+
+    let mnx = Infinity, mny = Infinity, mnz = Infinity;
+    let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
+    let cmnx = Infinity, cmny = Infinity, cmnz = Infinity;
+    let cmxx = -Infinity, cmxy = -Infinity, cmxz = -Infinity;
+    for (let i = start; i < end; i++) {
+      const t = order[i];
+      const o = t * 6;
+      if (triBounds[o] < mnx) mnx = triBounds[o];
+      if (triBounds[o + 1] < mny) mny = triBounds[o + 1];
+      if (triBounds[o + 2] < mnz) mnz = triBounds[o + 2];
+      if (triBounds[o + 3] > mxx) mxx = triBounds[o + 3];
+      if (triBounds[o + 4] > mxy) mxy = triBounds[o + 4];
+      if (triBounds[o + 5] > mxz) mxz = triBounds[o + 5];
+      const c = t * 3;
+      const x = centroids[c];
+      const y = centroids[c + 1];
+      const z = centroids[c + 2];
+      if (x < cmnx) cmnx = x;
+      if (x > cmxx) cmxx = x;
+      if (y < cmny) cmny = y;
+      if (y > cmxy) cmxy = y;
+      if (z < cmnz) cmnz = z;
+      if (z > cmxz) cmxz = z;
+    }
+    const bo = n * 6;
+    nodeBounds[bo] = mnx;
+    nodeBounds[bo + 1] = mny;
+    nodeBounds[bo + 2] = mnz;
+    nodeBounds[bo + 3] = mxx;
+    nodeBounds[bo + 4] = mxy;
+    nodeBounds[bo + 5] = mxz;
+
+    const count = end - start;
+    if (count <= BVH_LEAF_SIZE) {
+      nodeData[n * 2] = start;
+      nodeData[n * 2 + 1] = count;
+      continue;
+    }
+    const ex = cmxx - cmnx;
+    const ey = cmxy - cmny;
+    const ez = cmxz - cmnz;
+    const axis = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2;
+    const mid = (start + end) >> 1;
+    selectByCentroid(order, centroids, axis, start, end - 1, mid);
+    nodeData[n * 2 + 1] = 0;
+    stack[sp++] = mid;
+    stack[sp++] = end;
+    stack[sp++] = n;
+    stack[sp++] = start;
+    stack[sp++] = mid;
+    stack[sp++] = -1;
+  }
+  return { nodeBounds, nodeData, nodeCount, order };
+}
+
+/**
+ * Updates an accel in place for new vertex positions on the same triangle topology (e.g. the
+ * body skinned into a test pose): recomputes normals, triangle boxes and BVH node boxes
+ * bottom-up. Queries stay exact; only tree quality degrades slightly for large deformations.
+ */
+export function refitSurfaceAccel(accel: SurfaceAccel, positions: Float32Array): void {
+  const { triangles, triBounds, bvh } = accel;
+  accel.positions = positions;
+  accel.normals = computeCompactSmoothNormals(positions, triangles);
+  const triCount = triangles.length / 3;
+  for (let ti = 0; ti < triCount; ti++) {
+    const a = triangles[ti * 3] * 3;
+    const b = triangles[ti * 3 + 1] * 3;
+    const c = triangles[ti * 3 + 2] * 3;
+    const o = ti * 6;
+    for (let k = 0; k < 3; k++) {
+      const va = positions[a + k];
+      const vb = positions[b + k];
+      const vc = positions[c + k];
+      triBounds[o + k] = Math.min(va, vb, vc);
+      triBounds[o + 3 + k] = Math.max(va, vb, vc);
+    }
+  }
+  const { nodeBounds, nodeData, nodeCount, order } = bvh;
+  // Depth-first layout: every child has a larger index than its parent.
+  for (let n = nodeCount - 1; n >= 0; n--) {
+    const bo = n * 6;
+    const count = nodeData[n * 2 + 1];
+    let mnx = Infinity, mny = Infinity, mnz = Infinity;
+    let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
+    if (count > 0) {
+      const first = nodeData[n * 2];
+      for (let i = first; i < first + count; i++) {
+        const o = order[i] * 6;
+        if (triBounds[o] < mnx) mnx = triBounds[o];
+        if (triBounds[o + 1] < mny) mny = triBounds[o + 1];
+        if (triBounds[o + 2] < mnz) mnz = triBounds[o + 2];
+        if (triBounds[o + 3] > mxx) mxx = triBounds[o + 3];
+        if (triBounds[o + 4] > mxy) mxy = triBounds[o + 4];
+        if (triBounds[o + 5] > mxz) mxz = triBounds[o + 5];
+      }
+    } else {
+      const l = (n + 1) * 6;
+      const r = nodeData[n * 2] * 6;
+      mnx = Math.min(nodeBounds[l], nodeBounds[r]);
+      mny = Math.min(nodeBounds[l + 1], nodeBounds[r + 1]);
+      mnz = Math.min(nodeBounds[l + 2], nodeBounds[r + 2]);
+      mxx = Math.max(nodeBounds[l + 3], nodeBounds[r + 3]);
+      mxy = Math.max(nodeBounds[l + 4], nodeBounds[r + 4]);
+      mxz = Math.max(nodeBounds[l + 5], nodeBounds[r + 5]);
+    }
+    nodeBounds[bo] = mnx;
+    nodeBounds[bo + 1] = mny;
+    nodeBounds[bo + 2] = mnz;
+    nodeBounds[bo + 3] = mxx;
+    nodeBounds[bo + 4] = mxy;
+    nodeBounds[bo + 5] = mxz;
+  }
+}
+
+/** In-place quickselect: partially orders `order[lo..hi]` so slot `k` holds its median by axis. */
+function selectByCentroid(
+  order: Int32Array,
+  centroids: Float32Array,
+  axis: number,
+  lo: number,
+  hi: number,
+  k: number
+): void {
+  while (hi > lo) {
+    const pivot = centroids[order[(lo + hi) >> 1] * 3 + axis];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (centroids[order[i] * 3 + axis] < pivot) i++;
+      while (centroids[order[j] * 3 + axis] > pivot) j--;
+      if (i <= j) {
+        const t = order[i];
+        order[i] = order[j];
+        order[j] = t;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else return;
+  }
 }
 
 /**
@@ -471,9 +636,15 @@ function closestPointOnTriangleInto(
 }
 
 const SCRATCH_TRI = new Float64Array(6);
+const BVH_STACK = new Int32Array(256);
+/** An aligned hit is only preferred when within this bound of the plain best hit. */
+const ALIGNED_FLOOR_SQ = 0.038 * 0.038;
 
 /**
- * Finds the closest triangle hit within grid neighborhood (`maxRadiusMeters`).
+ * Finds the closest surface point within `maxRadiusMeters`. With a preferred normal, a hit
+ * whose interpolated surface normal faces the same way is preferred when it is not much
+ * farther than the plain closest hit (within 3x distance, or under 3.8cm).
+ * `_visitedStamp`/`_stampToken` are accepted for call-site compatibility and unused.
  */
 export function queryClosestSurface(
   accel: SurfaceAccel,
@@ -481,22 +652,20 @@ export function queryClosestSurface(
   py: number,
   pz: number,
   maxRadiusMeters = 0.09,
-  visitedStamp?: Int32Array,
-  stampToken?: { value: number },
+  _visitedStamp?: Int32Array,
+  _stampToken?: { value: number },
   prefNx?: number,
   prefNy?: number,
   prefNz?: number
 ): ClosestSurfaceHit | null {
-  const { positions, normals, triangles, cellSize, cellMap } = accel;
-  const invCell = 1 / cellSize;
-  const cx = Math.floor(px * invCell);
-  const cy = Math.floor(py * invCell);
-  const cz = Math.floor(pz * invCell);
-  const maxRing = Math.max(1, Math.ceil(maxRadiusMeters * invCell));
+  const { positions, normals, triangles, triBounds, bvh } = accel;
+  if (bvh.nodeCount === 0) return null;
+  const { nodeBounds, nodeData, order } = bvh;
   const hasPref = prefNx !== undefined && prefNy !== undefined && prefNz !== undefined;
+  const maxRadiusSq = maxRadiusMeters * maxRadiusMeters;
 
   let bestTri = -1;
-  let bestDistSq = maxRadiusMeters * maxRadiusMeters;
+  let bestDistSq = maxRadiusSq;
   let bqx = 0;
   let bqy = 0;
   let bqz = 0;
@@ -505,7 +674,7 @@ export function queryClosestSurface(
   let bb2 = 0;
 
   let bestAlignedTri = -1;
-  let bestAlignedDistSq = maxRadiusMeters * maxRadiusMeters;
+  let bestAlignedDistSq = maxRadiusSq;
   let aqx = 0;
   let aqy = 0;
   let aqz = 0;
@@ -513,115 +682,132 @@ export function queryClosestSurface(
   let ab1 = 0;
   let ab2 = 0;
 
-  const stamps = visitedStamp ?? new Int32Array(triangles.length / 3);
-  const token = stampToken ? ++stampToken.value : 1;
+  // Squared distance below which a primitive may still change the result. Aligned hits
+  // beyond max(ALIGNED_FLOOR_SQ, 9 * bestDistSq) can never be selected, and that cap only
+  // shrinks as the search proceeds, so pruning against it is exact.
+  let bound = maxRadiusSq;
 
-  for (let ring = 0; ring <= maxRing; ring++) {
-    for (let dx = -ring; dx <= ring; dx++) {
-      for (let dy = -ring; dy <= ring; dy++) {
-        for (let dz = -ring; dz <= ring; dz++) {
-          if (
-            ring > 0 &&
-            Math.abs(dx) < ring &&
-            Math.abs(dy) < ring &&
-            Math.abs(dz) < ring
-          ) {
-            continue;
-          }
-          const list = cellMap.get(packCellKey(cx + dx, cy + dy, cz + dz));
-          if (!list) continue;
-          for (let li = 0; li < list.length; li++) {
-            const ti = list[li];
-            if (stamps[ti] === token) continue;
-            stamps[ti] = token;
+  let sp = 0;
+  BVH_STACK[sp++] = 0;
+  while (sp > 0) {
+    const n = BVH_STACK[--sp];
+    const bo = n * 6;
+    const ndx = px < nodeBounds[bo] ? nodeBounds[bo] - px : px > nodeBounds[bo + 3] ? px - nodeBounds[bo + 3] : 0;
+    const ndy = py < nodeBounds[bo + 1] ? nodeBounds[bo + 1] - py : py > nodeBounds[bo + 4] ? py - nodeBounds[bo + 4] : 0;
+    const ndz = pz < nodeBounds[bo + 2] ? nodeBounds[bo + 2] - pz : pz > nodeBounds[bo + 5] ? pz - nodeBounds[bo + 5] : 0;
+    if (ndx * ndx + ndy * ndy + ndz * ndz >= bound) continue;
 
-            const ia = triangles[ti * 3] * 3;
-            const ib = triangles[ti * 3 + 1] * 3;
-            const ic = triangles[ti * 3 + 2] * 3;
+    const count = nodeData[n * 2 + 1];
+    if (count === 0) {
+      // Interior: visit the nearer child first (pushed last).
+      const l = n + 1;
+      const r = nodeData[n * 2];
+      const lo = l * 6;
+      const ro = r * 6;
+      const ldx = px < nodeBounds[lo] ? nodeBounds[lo] - px : px > nodeBounds[lo + 3] ? px - nodeBounds[lo + 3] : 0;
+      const ldy = py < nodeBounds[lo + 1] ? nodeBounds[lo + 1] - py : py > nodeBounds[lo + 4] ? py - nodeBounds[lo + 4] : 0;
+      const ldz = pz < nodeBounds[lo + 2] ? nodeBounds[lo + 2] - pz : pz > nodeBounds[lo + 5] ? pz - nodeBounds[lo + 5] : 0;
+      const rdx = px < nodeBounds[ro] ? nodeBounds[ro] - px : px > nodeBounds[ro + 3] ? px - nodeBounds[ro + 3] : 0;
+      const rdy = py < nodeBounds[ro + 1] ? nodeBounds[ro + 1] - py : py > nodeBounds[ro + 4] ? py - nodeBounds[ro + 4] : 0;
+      const rdz = pz < nodeBounds[ro + 2] ? nodeBounds[ro + 2] - pz : pz > nodeBounds[ro + 5] ? pz - nodeBounds[ro + 5] : 0;
+      const lSq = ldx * ldx + ldy * ldy + ldz * ldz;
+      const rSq = rdx * rdx + rdy * rdy + rdz * rdz;
+      if (lSq <= rSq) {
+        if (rSq < bound) BVH_STACK[sp++] = r;
+        if (lSq < bound) BVH_STACK[sp++] = l;
+      } else {
+        if (lSq < bound) BVH_STACK[sp++] = l;
+        if (rSq < bound) BVH_STACK[sp++] = r;
+      }
+      continue;
+    }
 
-            closestPointOnTriangleInto(
-              px,
-              py,
-              pz,
-              positions[ia],
-              positions[ia + 1],
-              positions[ia + 2],
-              positions[ib],
-              positions[ib + 1],
-              positions[ib + 2],
-              positions[ic],
-              positions[ic + 1],
-              positions[ic + 2],
-              SCRATCH_TRI
-            );
+    const first = nodeData[n * 2];
+    for (let li = first; li < first + count; li++) {
+      const ti = order[li];
+      const to = ti * 6;
+      const ddx = px < triBounds[to] ? triBounds[to] - px : px > triBounds[to + 3] ? px - triBounds[to + 3] : 0;
+      const ddy = py < triBounds[to + 1] ? triBounds[to + 1] - py : py > triBounds[to + 4] ? py - triBounds[to + 4] : 0;
+      const ddz = pz < triBounds[to + 2] ? triBounds[to + 2] - pz : pz > triBounds[to + 5] ? pz - triBounds[to + 5] : 0;
+      if (ddx * ddx + ddy * ddy + ddz * ddz >= bound) continue;
 
-            const ex = px - SCRATCH_TRI[0];
-            const ey = py - SCRATCH_TRI[1];
-            const ez = pz - SCRATCH_TRI[2];
-            const dSq = ex * ex + ey * ey + ez * ez;
-            if (dSq < bestDistSq) {
-              bestDistSq = dSq;
-              bestTri = ti;
-              bqx = SCRATCH_TRI[0];
-              bqy = SCRATCH_TRI[1];
-              bqz = SCRATCH_TRI[2];
-              bb0 = SCRATCH_TRI[3];
-              bb1 = SCRATCH_TRI[4];
-              bb2 = SCRATCH_TRI[5];
-            }
+      const ia = triangles[ti * 3] * 3;
+      const ib = triangles[ti * 3 + 1] * 3;
+      const ic = triangles[ti * 3 + 2] * 3;
 
-            if (hasPref && dSq < bestAlignedDistSq) {
-              const tnx =
-                SCRATCH_TRI[3] * normals[ia] +
-                SCRATCH_TRI[4] * normals[ib] +
-                SCRATCH_TRI[5] * normals[ic];
-              const tny =
-                SCRATCH_TRI[3] * normals[ia + 1] +
-                SCRATCH_TRI[4] * normals[ib + 1] +
-                SCRATCH_TRI[5] * normals[ic + 1];
-              const tnz =
-                SCRATCH_TRI[3] * normals[ia + 2] +
-                SCRATCH_TRI[4] * normals[ib + 2] +
-                SCRATCH_TRI[5] * normals[ic + 2];
-              const nDot = tnx * prefNx + tny * prefNy + tnz * prefNz;
-              if (nDot >= -0.05) {
-                bestAlignedDistSq = dSq;
-                bestAlignedTri = ti;
-                aqx = SCRATCH_TRI[0];
-                aqy = SCRATCH_TRI[1];
-                aqz = SCRATCH_TRI[2];
-                ab0 = SCRATCH_TRI[3];
-                ab1 = SCRATCH_TRI[4];
-                ab2 = SCRATCH_TRI[5];
-              }
-            }
-          }
+      closestPointOnTriangleInto(
+        px,
+        py,
+        pz,
+        positions[ia],
+        positions[ia + 1],
+        positions[ia + 2],
+        positions[ib],
+        positions[ib + 1],
+        positions[ib + 2],
+        positions[ic],
+        positions[ic + 1],
+        positions[ic + 2],
+        SCRATCH_TRI
+      );
+
+      const ex = px - SCRATCH_TRI[0];
+      const ey = py - SCRATCH_TRI[1];
+      const ez = pz - SCRATCH_TRI[2];
+      const dSq = ex * ex + ey * ey + ez * ez;
+      let changed = false;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestTri = ti;
+        bqx = SCRATCH_TRI[0];
+        bqy = SCRATCH_TRI[1];
+        bqz = SCRATCH_TRI[2];
+        bb0 = SCRATCH_TRI[3];
+        bb1 = SCRATCH_TRI[4];
+        bb2 = SCRATCH_TRI[5];
+        changed = true;
+      }
+
+      if (hasPref && dSq < bestAlignedDistSq) {
+        const tnx =
+          SCRATCH_TRI[3] * normals[ia] + SCRATCH_TRI[4] * normals[ib] + SCRATCH_TRI[5] * normals[ic];
+        const tny =
+          SCRATCH_TRI[3] * normals[ia + 1] +
+          SCRATCH_TRI[4] * normals[ib + 1] +
+          SCRATCH_TRI[5] * normals[ic + 1];
+        const tnz =
+          SCRATCH_TRI[3] * normals[ia + 2] +
+          SCRATCH_TRI[4] * normals[ib + 2] +
+          SCRATCH_TRI[5] * normals[ic + 2];
+        const nDot = tnx * prefNx! + tny * prefNy! + tnz * prefNz!;
+        if (nDot >= -0.05) {
+          bestAlignedDistSq = dSq;
+          bestAlignedTri = ti;
+          aqx = SCRATCH_TRI[0];
+          aqy = SCRATCH_TRI[1];
+          aqz = SCRATCH_TRI[2];
+          ab0 = SCRATCH_TRI[3];
+          ab1 = SCRATCH_TRI[4];
+          ab2 = SCRATCH_TRI[5];
+          changed = true;
         }
       }
-    }
-    const wallMin = Math.max(
-      0,
-      Math.min(
-        px - (cx - ring) * cellSize,
-        (cx + ring + 1) * cellSize - px,
-        py - (cy - ring) * cellSize,
-        (cy + ring + 1) * cellSize - py,
-        pz - (cz - ring) * cellSize,
-        (cz + ring + 1) * cellSize - pz
-      )
-    );
-    const wallSq = wallMin * wallMin;
-    if (hasPref) {
-      if (bestAlignedTri >= 0 && bestAlignedDistSq <= wallSq) break;
-    } else if (bestTri >= 0 && bestDistSq <= wallSq) {
-      break;
+      if (changed) {
+        if (hasPref) {
+          const cap = bestDistSq * 9 > ALIGNED_FLOOR_SQ ? bestDistSq * 9 : ALIGNED_FLOOR_SQ;
+          const aligned = bestAlignedDistSq < cap ? bestAlignedDistSq : cap;
+          bound = aligned > bestDistSq ? aligned : bestDistSq;
+        } else {
+          bound = bestDistSq;
+        }
+      }
     }
   }
 
   const useAligned =
     hasPref &&
     bestAlignedTri >= 0 &&
-    bestAlignedDistSq <= Math.max(0.038 * 0.038, bestDistSq * 9);
+    bestAlignedDistSq <= Math.max(ALIGNED_FLOOR_SQ, bestDistSq * 9);
   const chosenTri = useAligned ? bestAlignedTri : bestTri;
   if (chosenTri < 0) return null;
 
@@ -1630,7 +1816,6 @@ export function resolvePosedGarmentClearance(
   const boneMats = new Float32Array(boneCount * 16);
   const bodyPacked = packCompactTop4(surface.compactWeights);
   const bodyBindPos = surface.positions;
-  const bodyPosedPos = new Float32Array(bodyBindPos.length);
   const layerPacked = clothLayers.map((l) => packCompactTop4(l.weightMaps!));
   const layerAdj = clothLayers.map((l) => buildAdjacency(l.compactPos.length / 3, l.compactTriangles));
   const maxPushDeltas = clothLayers.map((l) => new Float32Array(l.compactPos.length));
@@ -1813,11 +1998,17 @@ export function resolvePosedGarmentClearance(
     const stamps = new Int32Array(bodyTris.length / 3);
     const token = { value: 0 };
 
+    // One tree topology (from the bind pose) refitted per test pose: far cheaper than a rebuild.
+    let posedBodyAccel: SurfaceAccel | null = null;
     for (let pi = 0; pi < testPoses.length; pi++) {
       testPoses[pi]();
       computeSkeletonBoneMatrices(rig, boneMats);
-      skinCompactPositions(bodyBindPos, bodyPacked.idx, bodyPacked.wgt, boneMats, bodyPosedPos);
-      const posedBodyAccel = buildSurfaceAccel(bodyPosedPos, bodyTris, undefined, 0.034, false);
+      const posedPos = new Float32Array(bodyBindPos.length);
+      skinCompactPositions(bodyBindPos, bodyPacked.idx, bodyPacked.wgt, boneMats, posedPos);
+      if (!posedBodyAccel) {
+        posedBodyAccel = buildSurfaceAccel(bodyBindPos, bodyTris, undefined, 0.014, false);
+      }
+      refitSurfaceAccel(posedBodyAccel, posedPos);
 
       for (let li = 0; li < clothLayers.length; li++) {
         const layer = clothLayers[li];
@@ -2145,7 +2336,7 @@ export function buildBodySurfaceAccel(surface: Hm08BodySurface): SurfaceAccel {
   const normals =
     surface.normals ?? computeCompactSmoothNormals(surface.positions, surface.triangles);
   surface.normals = normals;
-  const cellSize = surface.triangles.length / 3 > 40000 ? 0.025 : 0.045;
+  const cellSize = surface.triangles.length / 3 > 40000 ? 0.014 : 0.03;
   return buildSurfaceAccel(surface.positions, surface.triangles, normals, cellSize);
 }
 
