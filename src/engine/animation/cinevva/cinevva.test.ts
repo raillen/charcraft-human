@@ -21,6 +21,15 @@ import {
   loadAllCinevvaFromDiskSync,
   loadMixamoSamplesFromDiskSync,
   MIXAMO_SAMPLE_CLIPS,
+  BANDAI_CLIPS,
+  CMU_CLIPS,
+  detectSourceRigProfile,
+  findBvhLoop,
+  loadBandaiClipsFromDiskSync,
+  loadCmuClipsFromDiskSync,
+  parseBvh,
+  parseBvhToPack,
+  type LoadedCinevvaClip,
 } from './index';
 import { sampleSourceClip } from './glb';
 import { poseFloorShift } from './retarget';
@@ -362,4 +371,192 @@ test('mixamo rigs retarget exactly: bone directions match the facing-corrected s
       }
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// BVH mocap: CMU (bundled) and Bandai Namco (optional cache).
+// ---------------------------------------------------------------------------
+
+const TINY_BVH = `HIERARCHY
+ROOT Hips
+{
+	OFFSET 0 0 0
+	CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation
+	JOINT LeftUpLeg
+	{
+		OFFSET 10 -5 0
+		CHANNELS 3 Zrotation Yrotation Xrotation
+		JOINT LeftLeg
+		{
+			OFFSET 0 -40 0
+			CHANNELS 3 Zrotation Yrotation Xrotation
+			JOINT LeftFoot
+			{
+				OFFSET 0 -40 0
+				CHANNELS 3 Zrotation Yrotation Xrotation
+				End Site
+				{
+					OFFSET 0 -8 10
+				}
+			}
+		}
+	}
+	JOINT RightUpLeg
+	{
+		OFFSET -10 -5 0
+		CHANNELS 3 Zrotation Yrotation Xrotation
+		JOINT RightLeg
+		{
+			OFFSET 0 -40 0
+			CHANNELS 3 Zrotation Yrotation Xrotation
+			JOINT RightFoot
+			{
+				OFFSET 0 -40 0
+				CHANNELS 3 Zrotation Yrotation Xrotation
+			}
+		}
+	}
+}
+MOTION
+Frames: 3
+Frame Time: 0.5
+0 93 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 93 0 90 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 83 0 0 0 0 0 0 -30 0 0 60 0 0 -30 0 0 0 0 0 0 0 0 0
+`;
+
+test('bvh parser: hierarchy, channels, end sites and Euler order', () => {
+  const doc = parseBvh(TINY_BVH);
+  assert.deepEqual(doc.joints.map((j) => j.name), [
+    'Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftFoot_End', 'RightUpLeg', 'RightLeg', 'RightFoot',
+  ]);
+  assert.equal(doc.channelCount, 24);
+  assert.equal(doc.frames.length, 3);
+  assert.equal(doc.frameTime, 0.5);
+  assert.ok(doc.joints[4].endSite);
+  assert.equal(doc.joints[5].parentIndex, 0);
+  assert.equal(doc.joints[7].channelStart, 21);
+
+  const pack = parseBvhToPack('t.bvh', 'clip', TINY_BVH, { unitScale: 0.01 });
+  const sk = pack.skeleton;
+  const clip = pack.clips.get('clip')!;
+  assert.equal(clip.duration, 1);
+  // Rest: offsets only, lowest point (the end site, 93 cm below the hips) on the floor.
+  assert.ok(Math.abs(sk.restWorldPositions[0].y - 0.93) < 1e-6, `rest hips ${sk.restWorldPositions[0].y}`);
+  const pos = sk.bones.map(() => new THREE.Vector3());
+  const quat = sk.bones.map(() => new THREE.Quaternion());
+  // Frame 1: Zrotation 90 on the root turns the hip offset (0.1, -0.05) into (0.05, 0.1).
+  sampleSourceClip(sk, clip, 0.5, pos, quat);
+  const hip = pos[1].clone().sub(pos[0]);
+  assert.ok(hip.distanceTo(new THREE.Vector3(0.05, 0.1, 0)) < 1e-5, `rotated hip ${hip.toArray()}`);
+  // Frame 2: a bent knee (thigh -30 X, shin +60 X) keeps the foot under the hip.
+  sampleSourceClip(sk, clip, 1, pos, quat);
+  const ankle = pos[3].clone().sub(pos[1]);
+  assert.ok(Math.abs(ankle.z) < 1e-5, `ankle stays under the hip (z ${ankle.z})`);
+  assert.ok(ankle.y > -0.8 && ankle.y < -0.6, `bent leg is shorter (${ankle.y})`);
+});
+
+test('bvh loop finder returns a cycle whose ends match', () => {
+  // Root height oscillates with period 10 frames over 40 frames.
+  const lines = Array.from({ length: 40 }, (_, f) => {
+    const h = 93 + 2 * Math.sin((2 * Math.PI * f) / 10);
+    const a = 20 * Math.sin((2 * Math.PI * f) / 10);
+    return `${f * 0.5} ${h} 0 0 0 0 0 0 ${a} 0 0 0 0 0 0 0 0 ${-a} 0 0 0 0 0 0`;
+  });
+  const text = TINY_BVH.replace(/Frames: 3[\s\S]*$/, `Frames: 40\nFrame Time: 0.1\n${lines.join('\n')}\n`);
+  const doc = parseBvh(text);
+  const loop = findBvhLoop(doc, { unitScale: 0.01, minSeconds: 0.8, maxSeconds: 1.5 });
+  assert.equal((loop.end - loop.start) % 10, 0, `loop length ${loop.end - loop.start} is a whole period`);
+  assert.ok(loop.cost < 1e-3, `cost ${loop.cost}`);
+});
+
+const cmuLoaded = loadCmuClipsFromDiskSync();
+const bandaiLoaded = loadBandaiClipsFromDiskSync();
+const bandaiSkip = bandaiLoaded.length === 0 ? 'Bandai cache absent (run tools/fetch_bandai_samples.ts)' : false;
+
+test('mocap clips resolve by id and keep their own groups', () => {
+  assert.equal(cmuLoaded.length, CMU_CLIPS.length, 'every bundled CMU clip loads');
+  for (const info of [...CMU_CLIPS, ...BANDAI_CLIPS]) {
+    assert.equal(getCinevvaClipInfo(info.id), info, `${info.id} resolves`);
+    assert.equal(getCinevvaCatalog().includes(info), false, `${info.id} not in the Cinevva catalog`);
+  }
+  for (const { info, clip } of cmuLoaded) {
+    assert.ok(Math.abs(clip.duration - info.duration) < 0.01, `${info.id}: duration ${clip.duration} vs ${info.duration}`);
+  }
+  assert.equal(detectSourceRigProfile(cmuLoaded[0].pack.skeleton)?.id, 'cmu');
+  if (bandaiLoaded.length > 0) assert.equal(detectSourceRigProfile(bandaiLoaded[0].pack.skeleton)?.id, 'bandai');
+});
+
+type Pair = [string, string, string, string];
+const CMU_PAIRS: Pair[] = [
+  ['Neck', 'Head', 'Neck1', 'Head'],
+  ['Thigh_L', 'Shin_L', 'LeftUpLeg', 'LeftLeg'], ['Shin_L', 'Foot_L', 'LeftLeg', 'LeftFoot'],
+  ['Thigh_R', 'Shin_R', 'RightUpLeg', 'RightLeg'], ['Shin_R', 'Foot_R', 'RightLeg', 'RightFoot'],
+  ['UpperArm_L', 'Forearm_L', 'LeftArm', 'LeftForeArm'], ['Forearm_L', 'Hand_L', 'LeftForeArm', 'LeftHand'],
+  ['UpperArm_R', 'Forearm_R', 'RightArm', 'RightForeArm'], ['Forearm_R', 'Hand_R', 'RightForeArm', 'RightHand'],
+];
+const BANDAI_PAIRS: Pair[] = [
+  ['Chest', 'Neck', 'Chest', 'Neck'], ['Neck', 'Head', 'Neck', 'Head'],
+  ['Thigh_L', 'Shin_L', 'UpperLeg_L', 'LowerLeg_L'], ['Shin_L', 'Foot_L', 'LowerLeg_L', 'Foot_L'],
+  ['Thigh_R', 'Shin_R', 'UpperLeg_R', 'LowerLeg_R'], ['Shin_R', 'Foot_R', 'LowerLeg_R', 'Foot_R'],
+  ['UpperArm_L', 'Forearm_L', 'UpperArm_L', 'LowerArm_L'], ['Forearm_L', 'Hand_L', 'LowerArm_L', 'Hand_L'],
+  ['UpperArm_R', 'Forearm_R', 'UpperArm_R', 'LowerArm_R'], ['Forearm_R', 'Hand_R', 'LowerArm_R', 'Hand_R'],
+];
+
+/**
+ * Bone directions equal the facing-corrected source, the body stays upright
+ * and grounded. `spinning` clips (dances) may turn away from +Z.
+ */
+function checkMocapRetarget(clips: LoadedCinevvaClip[], pairs: Pair[], spinning: Set<string>): void {
+  const { rig, metrics } = makePlacedRig('mpfb2');
+  const restAnkleY = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+  const byName = (name: string) => rig.allBones.find((b) => b.name === name)!;
+  for (const { info, clip, pack } of clips) {
+    const sk = pack.skeleton;
+    const ctx = getRetargetContext(rig, metrics, pack);
+    assert.ok(ctx.entries.length >= 19, `${info.id}: body bones mapped (${ctx.entries.length})`);
+    const idx = (n: string) => sk.indexByName.get(n)!;
+    const pos = sk.bones.map(() => new THREE.Vector3());
+    const quat = sk.bones.map(() => new THREE.Quaternion());
+    let lowest = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const t = (k / 8) * info.duration;
+      evaluateCinevvaClipOnRig(rig, metrics, info.id, t);
+      rig.root.updateMatrixWorld(true);
+      assertFiniteRig(rig, info.id);
+      sampleSourceClip(sk, clip, t, pos, quat);
+      for (const [a, b, sa, sb] of pairs) {
+        const target = segmentDir(byName(a), byName(b));
+        const source = pos[idx(sb)].clone().sub(pos[idx(sa)]).applyQuaternion(ctx.facing).normalize();
+        assert.ok(target.dot(source) > 0.999, `${info.id} t=${t.toFixed(2)} ${a}->${b}: dot ${target.dot(source).toFixed(4)}`);
+      }
+      if (!spinning.has(info.id)) {
+        assert.ok(worldPos(rig.thighL).x > worldPos(rig.thighR).x, `${info.id}: left thigh on +X`);
+      }
+      assert.ok(worldPos(rig.head).y > worldPos(rig.hips).y, `${info.id}: upright`);
+      const low = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+      assert.ok(low >= restAnkleY - 0.03 && low <= restAnkleY + 0.25, `${info.id}: ankle ${low.toFixed(3)} near rest ${restAnkleY.toFixed(3)}`);
+      lowest = Math.min(lowest, low);
+    }
+    // Some sampled frame has a foot down (flight phases aside, no floating).
+    assert.ok(lowest <= restAnkleY + 0.06, `${info.id}: lowest ankle ${lowest.toFixed(3)} vs rest ${restAnkleY.toFixed(3)}`);
+  }
+}
+
+test('cmu mocap retargets exactly onto the canonical rig', () => {
+  checkMocapRetarget(cmuLoaded, CMU_PAIRS, new Set(['cmu-salsa']));
+  // CMU has a lower-neck bone the canonical rig lacks: Chest->Neck follows
+  // Spine1 only, so it deviates by that bend but stays close.
+  const { rig, metrics } = makePlacedRig('mpfb2');
+  const walk = cmuLoaded.find((c) => c.info.id === 'cmu-walk')!;
+  evaluateCinevvaClipOnRig(rig, metrics, walk.info.id, 0.3);
+  rig.root.updateMatrixWorld(true);
+  const chest = rig.allBones.find((b) => b.name === 'Chest')!;
+  const neck = rig.allBones.find((b) => b.name === 'Neck')!;
+  assert.ok(segmentDir(chest, neck).y > 0.9, 'neck rises above the chest');
+});
+
+test('bandai mocap retargets exactly onto the canonical rig', { skip: bandaiSkip }, () => {
+  assert.equal(bandaiLoaded.length, BANDAI_CLIPS.length, 'every Bandai clip in the cache loads');
+  checkMocapRetarget(bandaiLoaded, BANDAI_PAIRS, new Set(['bandai-dance-short-normal']));
 });

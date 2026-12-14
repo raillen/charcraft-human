@@ -1,4 +1,5 @@
 import { parseGlbPack, type ParsedClip, type ParsedPack } from './glb';
+import { parseBvhToPack } from './bvh';
 import {
   CINEVVA_DEFAULT_BASE_URL,
   getCinevvaClipInfo,
@@ -14,6 +15,14 @@ import {
   MIXAMO_PACK_PREFIX,
   mixamoSampleUrl,
 } from './mixamoSamples';
+import {
+  BANDAI_CACHE_DIR,
+  BANDAI_CLIPS,
+  bandaiUrl,
+  CMU_CLIPS,
+  isBandaiPack,
+  mocapBvhOptions,
+} from './mocapLibraries';
 
 /**
  * Loaded-pack registry. Browser loads packs lazily over fetch; Node tests use
@@ -39,6 +48,17 @@ export function loadCinevvaPackFromBuffer(file: string, data: ArrayBuffer): Pars
   return registerCinevvaPack(parseGlbPack(file, data));
 }
 
+/**
+ * Parses a BVH mocap pack (CMU / Bandai). Each BVH file holds one take, which
+ * becomes a single clip named after the catalog entry's `source`.
+ */
+export function loadMocapPackFromText(file: string, text: string): ParsedPack {
+  const options = mocapBvhOptions(file);
+  const info = [...CMU_CLIPS, ...BANDAI_CLIPS].find((c) => c.pack === file);
+  if (!options || !info) throw new Error(`unknown mocap pack '${file}'`);
+  return registerCinevvaPack(parseBvhToPack(file, info.source, text, options));
+}
+
 export function getLoadedCinevvaPack(file: string): ParsedPack | undefined {
   return loadedPacks.get(file);
 }
@@ -58,9 +78,14 @@ export async function loadCinevvaPack(file: string, baseUrl = CINEVVA_DEFAULT_BA
   const pending = loadingPacks.get(file);
   if (pending) return pending;
   const promise = (async () => {
-    const url = isMixamoSamplePack(file) ? mixamoSampleUrl(file) : `${baseUrl.replace(/\/+$/, '')}/${file}`;
+    const url = isMixamoSamplePack(file)
+      ? mixamoSampleUrl(file)
+      : isBandaiPack(file)
+        ? bandaiUrl(file)
+        : `${baseUrl.replace(/\/+$/, '')}/${file}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`cinevva pack ${file} HTTP ${res.status}`);
+    if (mocapBvhOptions(file)) return loadMocapPackFromText(file, await res.text());
     return loadCinevvaPackFromBuffer(file, await res.arrayBuffer());
   })();
   loadingPacks.set(file, promise);
@@ -143,4 +168,33 @@ export function loadMixamoSamplesFromDiskSync(dir = MIXAMO_SAMPLE_CACHE_DIR): Lo
     if (loaded) out.push(loaded);
   }
   return out;
+}
+
+function loadMocapFromDir(clips: readonly CinevvaClipInfo[], root: string, strip: string): LoadedCinevvaClip[] {
+  const fs = nodeFs();
+  const dir = root.replace(/\/+$/, '');
+  const out: LoadedCinevvaClip[] = [];
+  for (const info of clips) {
+    const path = `${dir}/${info.pack.slice(strip.length)}`;
+    if (!loadedPacks.has(info.pack)) {
+      if (!fs.existsSync(path)) continue;
+      loadMocapPackFromText(info.pack, fs.readFileSync(path).toString('utf8'));
+    }
+    const loaded = getLoadedCinevvaClip(info.id);
+    if (loaded) out.push(loaded);
+  }
+  return out;
+}
+
+/** Loads the bundled CMU cycles from disk (tests). */
+export function loadCmuClipsFromDiskSync(dir = 'public/assets/animations/cmu'): LoadedCinevvaClip[] {
+  return loadMocapFromDir(CMU_CLIPS, dir, 'cmu/');
+}
+
+/**
+ * Loads the Bandai test clips from the local cache (tools/fetch_bandai_samples.ts).
+ * Missing files are skipped, so tests can skip instead of failing.
+ */
+export function loadBandaiClipsFromDiskSync(dir = BANDAI_CACHE_DIR): LoadedCinevvaClip[] {
+  return loadMocapFromDir(BANDAI_CLIPS, dir, 'bandai/');
 }

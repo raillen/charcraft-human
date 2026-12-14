@@ -32,7 +32,9 @@ import { getLoadedCinevvaClip, type LoadedCinevvaClip } from './loader';
  * "mixamorig1:Hips" and three.js-sanitised "mixamorigHips" all read "Hips").
  */
 export interface SourceRigProfile {
-  id: 'ue' | 'mixamo';
+  id: 'ue' | 'mixamo' | 'cmu' | 'bandai';
+  /** Extra bone that must exist for detection (tells look-alike rigs apart). */
+  marker?: string;
   hips: string;
   neck: string;
   leftThigh: string;
@@ -93,6 +95,68 @@ const MIXAMO_PROFILE: SourceRigProfile = {
   finger: (digit, segment, side) => `${side === 'L' ? 'Left' : 'Right'}Hand${CANONICAL_DIGITS[digit]}${segment}`,
 };
 
+/**
+ * CMU motion-capture library (cgspeed BVH conversion). Leg names match Mixamo,
+ * so detection keys on LHipJoint. Zero-length helper joints (LHipJoint,
+ * LowerBack, Neck, LeftShoulder's parent offsets, LeftFingerBase) are skipped
+ * as direction children; their rotation still reaches the world orientation
+ * of the joints below them. The library has no finger joints.
+ */
+const CMU_PROFILE: SourceRigProfile = {
+  id: 'cmu',
+  marker: 'LHipJoint',
+  hips: 'Hips',
+  neck: 'Neck1',
+  leftThigh: 'LeftUpLeg',
+  rightThigh: 'RightUpLeg',
+  bones: {
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Spine1', Neck: 'Neck1', Head: 'Head',
+    Shoulder_L: 'LeftShoulder', UpperArm_L: 'LeftArm', Forearm_L: 'LeftForeArm', Hand_L: 'LeftHand',
+    Shoulder_R: 'RightShoulder', UpperArm_R: 'RightArm', Forearm_R: 'RightForeArm', Hand_R: 'RightHand',
+    Thigh_L: 'LeftUpLeg', Shin_L: 'LeftLeg', Foot_L: 'LeftFoot',
+    Thigh_R: 'RightUpLeg', Shin_R: 'RightLeg', Foot_R: 'RightFoot',
+  },
+  children: {
+    Hips: 'Spine', Spine: 'Spine1', Spine1: 'Neck1', Neck1: 'Head',
+    LeftShoulder: 'LeftArm', LeftArm: 'LeftForeArm', LeftForeArm: 'LeftHand', LeftHand: 'LeftHandIndex1',
+    RightShoulder: 'RightArm', RightArm: 'RightForeArm', RightForeArm: 'RightHand', RightHand: 'RightHandIndex1',
+    LeftUpLeg: 'LeftLeg', LeftLeg: 'LeftFoot', LeftFoot: 'LeftToeBase',
+    RightUpLeg: 'RightLeg', RightLeg: 'RightFoot', RightFoot: 'RightToeBase',
+  },
+  finger: () => '',
+};
+
+/**
+ * Bandai Namco Research Motion Dataset (BVH). Hands end in a zero-length end
+ * site, so the hand continues the forearm direction. No finger joints.
+ */
+const BANDAI_PROFILE: SourceRigProfile = {
+  id: 'bandai',
+  marker: 'UpperLeg_L',
+  hips: 'Hips',
+  neck: 'Neck',
+  leftThigh: 'UpperLeg_L',
+  rightThigh: 'UpperLeg_R',
+  bones: {
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Chest', Neck: 'Neck', Head: 'Head',
+    Shoulder_L: 'Shoulder_L', UpperArm_L: 'UpperArm_L', Forearm_L: 'LowerArm_L', Hand_L: 'Hand_L',
+    Shoulder_R: 'Shoulder_R', UpperArm_R: 'UpperArm_R', Forearm_R: 'LowerArm_R', Hand_R: 'Hand_R',
+    Thigh_L: 'UpperLeg_L', Shin_L: 'LowerLeg_L', Foot_L: 'Foot_L',
+    Thigh_R: 'UpperLeg_R', Shin_R: 'LowerLeg_R', Foot_R: 'Foot_R',
+  },
+  children: {
+    Hips: 'Spine', Spine: 'Chest', Chest: 'Neck', Neck: 'Head',
+    Shoulder_L: 'UpperArm_L', UpperArm_L: 'LowerArm_L', LowerArm_L: 'Hand_L',
+    Shoulder_R: 'UpperArm_R', UpperArm_R: 'LowerArm_R', LowerArm_R: 'Hand_R',
+    UpperLeg_L: 'LowerLeg_L', LowerLeg_L: 'Foot_L', Foot_L: 'Toes_L',
+    UpperLeg_R: 'LowerLeg_R', LowerLeg_R: 'Foot_R', Foot_R: 'Toes_R',
+  },
+  finger: () => '',
+};
+
+/** Detection order: marker-based profiles first (CMU legs look like Mixamo). */
+const SOURCE_PROFILES: readonly SourceRigProfile[] = [CMU_PROFILE, BANDAI_PROFILE, UE_PROFILE, MIXAMO_PROFILE];
+
 function normalizeBoneName(name: string): string {
   return name.replace(/^.*:/, '').replace(/^mixamorig\d*/, '');
 }
@@ -109,7 +173,8 @@ function sourceIndexLookup(skeleton: SourceSkeleton): (name: string) => number |
 
 export function detectSourceRigProfile(skeleton: SourceSkeleton): SourceRigProfile | null {
   const find = sourceIndexLookup(skeleton);
-  for (const profile of [UE_PROFILE, MIXAMO_PROFILE]) {
+  for (const profile of SOURCE_PROFILES) {
+    if (profile.marker && find(profile.marker) === undefined) continue;
     if (find(profile.hips) !== undefined && find(profile.leftThigh) !== undefined && find(profile.rightThigh) !== undefined) {
       return profile;
     }

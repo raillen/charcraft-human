@@ -8,6 +8,17 @@ The optional **Mixamo** test clips (Xbot, Soldier, Michelle from the three.js ex
 included in this repository: they are fetched at runtime from `github.com/mrdoob/three.js` (tag r170)
 and stay subject to Adobe Mixamo's terms.
 
+The **CMU mocap** clips in `public/assets/animations/cmu/` (15 trimmed loops: idle, walk, run, sit,
+wave, salsa...) come from the CMU Graphics Lab Motion Capture Database, via the BVH conversion by
+Bruce Hahne (cgspeed). The database may be used freely in research and commercial projects; the
+requested citation is: *"The data used in this project was obtained from mocap.cs.cmu.edu. The
+database was created with funding from NSF EIA-0196217."*
+
+The optional **Bandai Namco Research Motion Dataset** test clips are licensed **CC BY-NC 4.0**
+(Bandai Namco Entertainment Inc.). They are not included in this repository: the browser fetches
+them at runtime from `github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset` (pinned
+commit), and they are offered for non-commercial testing only.
+
 ## Summary
 - **Total Packs Ingested:** 65 (38 CC0, 27 CC-BY 4.0)
 - **Meshes (`.mhclo`):** 590 ({'dress': 62, 'hat': 62, 'bottom': 47, 'footwear': 70, 'facewear': 2, 'accessory': 43, 'facialhair': 9, 'eyewear': 15, 'gloves': 16, 'suit': 49, 'top': 43, 'underwear': 58, 'eyebrows': 26, 'eyelashes': 9, 'eyes': 2, 'hair': 70, 'teeth': 6, 'tongue': 1})

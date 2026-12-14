@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  getBandaiCatalog,
   getCinevvaCatalog,
+  getCmuCatalog,
   getMixamoSampleCatalog,
   loadCinevvaCatalogBrowser,
   type CinevvaClipInfo,
@@ -8,7 +10,9 @@ import {
 
 /**
  * Cinevva CC0 catalog followed by the Mixamo test clips (group 'mixamo'; their
- * packs are fetched from the three.js examples only when one is selected).
+ * packs are fetched from the three.js examples only when one is selected), the
+ * bundled CMU mocap cycles ('cmu') and the Bandai Namco test clips ('bandai',
+ * fetched from GitHub on demand).
  */
 export function useCinevvaCatalog(): {
   clips: readonly CinevvaClipInfo[];
@@ -38,6 +42,6 @@ export function useCinevvaCatalog(): {
     };
   }, [clips.length]);
 
-  const merged = useMemo(() => [...clips, ...getMixamoSampleCatalog()], [clips]);
+  const merged = useMemo(() => [...clips, ...getMixamoSampleCatalog(), ...getCmuCatalog(), ...getBandaiCatalog()], [clips]);
   return { clips: merged, loading };
 }

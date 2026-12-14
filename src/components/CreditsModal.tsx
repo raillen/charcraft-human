@@ -44,7 +44,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
               Créditos &amp; Licenças de Assets
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              MPFB2 (CC0) · Cinevva 359 Animações (CC0) · MakeHuman Community (65 Packs)
+              MPFB2 (CC0) · Cinevva 359 Animações (CC0) · CMU Mocap · MakeHuman Community (65 Packs)
             </p>
           </div>
           <button
@@ -63,6 +63,11 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
             MakeHuman. Ao distribuir personagens utilizando esses assets, preserve a atribuição do autor conforme a
             licença Creative Commons Atribuição 4.0 (consulte também{' '}
             <code className="font-mono-num text-[10.5px]">CREDITS.md</code>).
+          </p>
+          <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            Animações <strong>CMU Mocap</strong>: os dados foram obtidos de mocap.cs.cmu.edu; o banco foi criado
+            com financiamento da NSF EIA-0196217. Os clipes de teste <strong>Bandai Namco</strong> (CC BY-NC 4.0) e{' '}
+            <strong>Mixamo</strong> não fazem parte do projeto: são baixados na hora e servem só para teste não comercial.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-white/5 p-0.5 rounded-lg">

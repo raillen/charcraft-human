@@ -8,11 +8,12 @@
  */
 
 import { MIXAMO_SAMPLE_CLIPS } from './mixamoSamples';
+import { BANDAI_CLIPS, CMU_CLIPS } from './mocapLibraries';
 
 export type CinevvaClipKind = 'motion' | 'pose';
 export type CinevvaClipGroup =
   | 'locomotion' | 'combat' | 'interaction' | 'traversal'
-  | 'emote' | 'zombie' | 'other' | 'poses' | 'mixamo';
+  | 'emote' | 'zombie' | 'other' | 'poses' | 'mixamo' | 'cmu' | 'bandai';
 
 export interface CinevvaClipInfo {
   /** Stable slug id, e.g. 'walk-loop'. */
@@ -43,9 +44,9 @@ let byId = new Map<string, CinevvaClipInfo>();
 let bySource = new Map<string, CinevvaClipInfo>();
 indexClips();
 
-/** Lookups cover the Cinevva catalog plus the Mixamo test samples. */
+/** Lookups cover the Cinevva catalog plus the Mixamo, CMU and Bandai clips. */
 function indexClips(): void {
-  const all = [...catalog, ...MIXAMO_SAMPLE_CLIPS];
+  const all = [...catalog, ...MIXAMO_SAMPLE_CLIPS, ...CMU_CLIPS, ...BANDAI_CLIPS];
   byId = new Map(all.map((c) => [c.id, c]));
   bySource = new Map(all.map((c) => [`${c.pack}:${c.source}`, c]));
 }
@@ -64,6 +65,16 @@ export function getCinevvaCatalog(): readonly CinevvaClipInfo[] {
 /** Mixamo test clips (fetched from the three.js examples, not bundled). */
 export function getMixamoSampleCatalog(): readonly CinevvaClipInfo[] {
   return MIXAMO_SAMPLE_CLIPS;
+}
+
+/** CMU mocap cycles (bundled BVH, public/assets/animations/cmu). */
+export function getCmuCatalog(): readonly CinevvaClipInfo[] {
+  return CMU_CLIPS;
+}
+
+/** Bandai Namco test clips (CC BY-NC, fetched at runtime, not bundled). */
+export function getBandaiCatalog(): readonly CinevvaClipInfo[] {
+  return BANDAI_CLIPS;
 }
 
 export function getCinevvaClipInfo(id: string): CinevvaClipInfo | undefined {
