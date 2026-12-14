@@ -39,7 +39,7 @@ test('the complete skin is a single closed oriented surface at all mesh densitie
       for (const next of neighbors.get(vertex)!) connected.add(next);
     }
     assert.equal(connected.size, geometry.attributes.position.count);
-    assert.equal(validateSkinAttributes(geometry, rig.allBones.length).valid, true);
+    assert.equal(validateSkinAttributes(geometry, rig.skeleton.bones.length).valid, true);
     geometry.dispose();
   }
 });
@@ -51,7 +51,7 @@ test('articulated hands and gloves share skin joints, with independent grip and 
   resetRigToRestPose(rig, metrics);
   const handGeometry = createBodySurface(config, metrics, true);
   const gloveGeometry = createArticulatedGlove(metrics, 1);
-  assert.equal(validateSkinAttributes(gloveGeometry, rig.allBones.length).valid, true);
+  assert.equal(validateSkinAttributes(gloveGeometry, rig.skeleton.bones.length).valid, true);
   const indexTip = rig.root.getObjectByName('Index_03_L')!;
   const rightTip = rig.root.getObjectByName('Index_03_R')!;
   const openTip = indexTip.getWorldPosition(new THREE.Vector3());
@@ -113,13 +113,13 @@ test('each nail is bound to its distal finger and fingerless gloves leave distal
   const metrics = computeBodyMetrics(config);
   const rig = createHumanoidRig();
   const nails = createFingernails(metrics);
-  assert.equal(validateSkinAttributes(nails, rig.allBones.length).valid, true);
+  assert.equal(validateSkinAttributes(nails, rig.skeleton.bones.length).valid, true);
   const linked = new Set<number>();
   for (let i = 0; i < nails.attributes.skinIndex.count; i++) linked.add(nails.attributes.skinIndex.getX(i));
   assert.equal(linked.size, 10);
   assert.ok([...linked].every((index) => rig.allBones[index].name.includes('_03_')));
   const glove = createArticulatedGlove(metrics, 1, true);
-  assert.equal(validateSkinAttributes(glove, rig.allBones.length).valid, true);
+  assert.equal(validateSkinAttributes(glove, rig.skeleton.bones.length).valid, true);
   for (let i = 0; i < glove.attributes.skinIndex.count; i++) {
     assert.ok(!linked.has(glove.attributes.skinIndex.getX(i)));
   }

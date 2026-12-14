@@ -244,7 +244,7 @@ test('export clip: tracks, finite values, and rig restored afterwards', () => {
   const before = rig.allBones.map((b) => b.quaternion.clone());
   const got = getLoadedCinevvaClip('walk-loop')!;
   const clip = createRetargetedExportClip(rig, metrics, got);
-  assert.equal(clip.tracks.length, rig.allBones.length + 1);
+  assert.equal(clip.tracks.length, rig.skeleton.bones.length + 1);
   assert.ok(Math.abs(clip.duration - got.clip.duration) < 1e-6);
   for (const track of clip.tracks) {
     assert.ok(track.times.length > 1, `${track.name} has keys`);

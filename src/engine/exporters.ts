@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { topFourInfluences } from './rigTwist';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -272,10 +273,7 @@ function decimateGeometryByClustering(geo: THREE.BufferGeometry, cellSize: numbe
     const skinIndex = new Uint16Array(clusterCount * 4);
     const skinWeight = new Float32Array(clusterCount * 4);
     for (let cid = 0; cid < clusterCount; cid++) {
-      const entries = [...skinSums[cid].entries()]
-        .filter(([, w]) => w > 1e-6)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 4);
+      const entries = topFourInfluences(skinSums[cid]);
       let sum = 0;
       for (const [, w] of entries) sum += w;
       for (let k = 0; k < 4; k++) {

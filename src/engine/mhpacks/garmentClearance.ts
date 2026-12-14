@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MhPackSlotId } from '../../types/character';
-import { captureRigPose, restoreRigPose, type HumanoidRig } from '../rigSystem';
+import { captureRigPose, restoreRigPose, topFourInfluences, updateRigTwist, type HumanoidRig } from '../rigSystem';
 import type { Hm08BodySupport, Hm08BodySurface } from '../styles/types';
 import { computeMhcloCompactWeightMaps } from './mhcloFitter';
 import type { MhcloBindingData, MhPackMeshAsset, ParsedObjMesh } from './types';
@@ -1685,10 +1685,7 @@ function packCompactTop4(
       wgt[i * 4] = 1;
       continue;
     }
-    const entries = [...m.entries()]
-      .filter(([, w]) => w > 1e-6)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4);
+    const entries = topFourInfluences(m);
     if (entries.length === 0) {
       wgt[i * 4] = 1;
       continue;
@@ -1705,6 +1702,7 @@ function packCompactTop4(
 }
 
 function computeSkeletonBoneMatrices(rig: HumanoidRig, out: Float32Array): void {
+  updateRigTwist(rig, false);
   rig.root.updateMatrixWorld(true);
   const bones = rig.skeleton.bones;
   const inverses = rig.skeleton.boneInverses;

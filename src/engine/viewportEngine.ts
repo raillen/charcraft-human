@@ -10,7 +10,7 @@ import {
 } from '../types/character';
 import { ModularCharacterAssembly } from './characterBuilder';
 import { getStyleModule } from './styles/registry';
-import { applyHandGrip, evaluateRigPose, getExtraArmOutward } from './rigSystem';
+import { applyHandGrip, evaluateRigPose, getExtraArmOutward, updateRigTwist } from './rigSystem';
 import { getPoseCollisionSettings, PoseObstacle } from './anatomy/poseCollision';
 import {
   evaluateLoadedCinevvaClipOnRig,
@@ -150,6 +150,11 @@ export class StudioViewportEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    // Roll helpers follow whatever pose/clip code ran this frame (after the scene's
+    // world-matrix update, before skeletons upload their bone matrices).
+    this.scene.onBeforeRender = () => {
+      if (this.character) updateRigTwist(this.character.rig);
+    };
 
     // Studio RoomEnvironment PMREM reflections (runs on both GPU & software WebGL)
     const pmrem = new THREE.PMREMGenerator(this.renderer);

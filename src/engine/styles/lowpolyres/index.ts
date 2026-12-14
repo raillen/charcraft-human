@@ -7,7 +7,7 @@ import { SurfaceAnchor, createSurfaceFrameQuaternion } from '../../anatomy/faceS
 import { createLocalEyebrowGeometry } from '../../geometryHelpers';
 import { FINGERS } from '../../anatomy/fingers';
 import { shiftHex } from '../../colorUtils';
-import { HumanoidRig, createHumanoidRig } from '../../rigSystem';
+import { HumanoidRig, bindTwistBonesToParents, createHumanoidRig } from '../../rigSystem';
 import { ModuleBuildContext } from '../../builders/context';
 import {
   buildMhPackProxyBody,
@@ -276,6 +276,7 @@ function placeRig(rig: HumanoidRig, _metrics: BodyMetrics, baked: BakedBody): vo
   }
 
   // Compute source inverse bind matrices for GPU/CPU skinning retargeting
+  bindTwistBonesToParents(rig, source, sourceRotations);
   const one = new THREE.Vector3(1, 1, 1);
   const bind = new THREE.Matrix4();
   rig.skeleton.bones.forEach((bone, index) => {

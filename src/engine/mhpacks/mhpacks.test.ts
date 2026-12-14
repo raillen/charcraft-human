@@ -148,7 +148,7 @@ test('MakeHuman pack meshes fit and skin validly across MPFB2 (4 presets, L0/L1,
 
       const assembly = new ModularCharacterAssembly(cfg, false);
       try {
-        const boneCount = assembly.rig.allBones.length;
+        const boneCount = assembly.rig.skeleton.bones.length;
         const skinned: THREE.SkinnedMesh[] = [];
         assembly.rig.root.traverse((obj) => {
           if (obj instanceof THREE.SkinnedMesh && !obj.userData.isOutline) {
@@ -184,7 +184,7 @@ test('MakeHuman pack meshes fit and skin validly across MPFB2 (4 presets, L0/L1,
     configureFullOutfit(babyCfg);
     const assembly = new ModularCharacterAssembly(babyCfg, false);
     try {
-      const boneCount = assembly.rig.allBones.length;
+      const boneCount = assembly.rig.skeleton.bones.length;
       const hair = assembly.rig.root
         .getObjectByName('MHPack_hair')
         ?.children.find((c): c is THREE.SkinnedMesh => c instanceof THREE.SkinnedMesh);
@@ -296,7 +296,7 @@ test('MakeHuman pack morph targets and proxy meshes deform both MPFB2 and LowPol
         proxyMesh instanceof THREE.SkinnedMesh,
         `${artStyle}: expected MHProxy_${proxy.slug} SkinnedMesh`
       );
-      assertSkinnedMeshValid(proxyMesh, assembly.rig.allBones.length, `${artStyle}:proxy:${proxy.slug}`);
+      assertSkinnedMeshValid(proxyMesh, assembly.rig.skeleton.bones.length, `${artStyle}:proxy:${proxy.slug}`);
     } finally {
       assembly.dispose();
     }
@@ -402,7 +402,7 @@ function countSeverePokes(body: THREE.SkinnedMesh, garments: THREE.SkinnedMesh[]
         const weight = skinWeight.getComponent(vertexIndex, k);
         if (weight <= 0) continue;
         const boneName = bones[skinIndex.getComponent(vertexIndex, k)]?.name ?? '';
-        if (/hand|wrist|finger|thumb|index|middle|ring|pinky|forearm|lowerarm|head|neck|jaw|eye/i.test(boneName)) {
+        if (/hand|wrist|finger|thumb|index|middle|ring|pinky|forearm|lowerarm|elbowroll|head|neck|jaw|eye/i.test(boneName)) {
           externalWeight += weight;
         }
       }
@@ -666,7 +666,7 @@ test('low LOD export decimates the skinned body and keeps skinning valid', () =>
       lowTris < highTris * 0.7,
       `expected low LOD to cut triangles substantially (${lowTris} vs ${highTris})`
     );
-    const skinCheck = validateSkinAttributes(lowGeo, assembly.rig.allBones.length);
+    const skinCheck = validateSkinAttributes(lowGeo, assembly.rig.skeleton.bones.length);
     assert.equal(skinCheck.valid, true, `low LOD skinning invalid: ${skinCheck.reason ?? ''}`);
   } finally {
     assembly.dispose();

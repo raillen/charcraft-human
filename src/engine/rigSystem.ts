@@ -6,6 +6,8 @@ import { DEFAULT_CUSTOM_JOINTS } from '../core/catalog';
 import type { BodyMetrics } from './anatomy/bodyMetrics';
 import { getLoadedCinevvaClip } from './animation/cinevva/loader';
 import { createRetargetedExportClip, evaluateExternalClipOnRig } from './animation/cinevva/retarget';
+import { registerRollParents, updateRigTwist } from './rigTwist';
+export { bindTwistBonesToParents, topFourInfluences, twistAngleAbout, updateRigTwist } from './rigTwist';
 
 export type { BodyMetrics, BodyLandmarks } from './anatomy/bodyMetrics';
 export { computeBodyMetrics, computeBodyLandmarks } from './anatomy/bodyMetrics';
@@ -39,6 +41,25 @@ export interface HumanoidRig {
   restPositions: Map<THREE.Bone, THREE.Vector3>;
   skeleton: THREE.Skeleton;
   skeletonHelper: THREE.SkeletonHelper;
+  /**
+   * Roll helper bones (skinning only). They live in `skeleton.bones` after the
+   * canonical `allBones` (so the fingers-last invariant of `allBones` holds) and
+   * are driven every frame by {@link updateRigTwist} from the primary bones.
+   */
+  twist: RigTwistBone[];
+}
+
+/**
+ * A roll helper that spreads a limb's twist over the mesh. Its local rotation is
+ * `factor` × the twist of `driver` about the rest direction of `axisChild`, so a
+ * 90° forearm pronation no longer collapses the wrist/elbow into a candy wrapper.
+ */
+export interface RigTwistBone {
+  bone: THREE.Bone;
+  parent: THREE.Bone;
+  driver: THREE.Bone;
+  axisChild: THREE.Bone;
+  factor: number;
 }
 
 export interface RigPoseSnapshot {
@@ -143,13 +164,32 @@ export function createHumanoidRig(): HumanoidRig {
     }
   }
 
-  const skeleton = new THREE.Skeleton(allBones);
+  const twist: RigTwistBone[] = [];
+  const addTwist = (name: string, parent: THREE.Bone, driver: THREE.Bone, axisChild: THREE.Bone, factor: number) => {
+    const bone = makeBone(name);
+    parent.add(bone);
+    twist.push({ bone, parent, driver, axisChild, factor });
+  };
+  for (const [s, upper, fore, hand, shin, foot] of [
+    ['L', upperArmL, forearmL, handL, shinL, footL],
+    ['R', upperArmR, forearmR, handR, shinR, footR],
+  ] as const) {
+    // Proximal humerus keeps half the arm roll so the deltoid does not wring.
+    addTwist(`UpperArmRoll_${s}`, upper, upper, fore, -0.5);
+    // The elbow is a hinge: the forearm's own roll is mostly cancelled there...
+    addTwist(`ElbowRoll_${s}`, fore, fore, hand, -0.6);
+    // ...and the distal forearm takes half the wrist roll (radius/ulna pronation).
+    addTwist(`WristRoll_${s}`, fore, hand, hand, 0.5);
+    addTwist(`KneeRoll_${s}`, shin, shin, foot, -0.6);
+  }
+
+  const skeleton = new THREE.Skeleton([...allBones, ...twist.map((t) => t.bone)]);
 
   const skeletonHelper = new THREE.SkeletonHelper(hips);
   skeletonHelper.visible = false;
   root.add(skeletonHelper);
 
-  return {
+  const rig: HumanoidRig = {
     root,
     hips,
     spine,
@@ -176,8 +216,12 @@ export function createHumanoidRig(): HumanoidRig {
     restPositions: new Map(),
     skeleton,
     skeletonHelper,
+    twist,
   };
+  registerRollParents(rig);
+  return rig;
 }
+
 
 /**
  * Updates bone rest offsets to match the current procedural body metrics so that
@@ -524,11 +568,15 @@ export function evaluateRigPose(
     if (options.gripLeft !== undefined || options.gripRight !== undefined) {
       applyHandGrip(rig, options.gripLeft ?? 0, options.gripRight ?? 0);
     }
+    updateRigTwist(rig, false);
     rig.root.updateMatrixWorld(true);
     return;
   }
   evaluateRequestedPose(rig, metrics, pose, animation, isPlaying, time, posture, customJoints, extraArmOutward);
-  if (metrics.voxel) return;
+  if (metrics.voxel) {
+    updateRigTwist(rig);
+    return;
+  }
   for (const elbow of [rig.forearmL, rig.forearmR]) elbow.rotation.x = THREE.MathUtils.clamp(elbow.rotation.x, -2.27, 0.175);
   for (const knee of [rig.shinL, rig.shinR]) knee.rotation.x = THREE.MathUtils.clamp(knee.rotation.x, 0, 2.34);
   for (const [side, clavicle, arm] of [[1, rig.shoulderL, rig.upperArmL], [-1, rig.shoulderR, rig.upperArmR]] as const) {
@@ -541,6 +589,7 @@ export function evaluateRigPose(
   if (rig.bindInverses.size === 0) {
     resolvePoseCollisions(rig, metrics, options.collision ?? { enabled: true, clothing: false });
   }
+  updateRigTwist(rig, false);
   rig.root.updateMatrixWorld(true);
 }
 
@@ -565,7 +614,10 @@ export function buildExportAnimationClips(
     const trackMap = new Map<string, number[]>();
     const hipsPosValues: number[] = [];
 
-    const trackedBones = metrics.voxel ? rig.allBones.slice(0, rig.allBones.length - rig.fingerAxes.length) : rig.allBones;
+    const trackedBones = [
+      ...(metrics.voxel ? rig.allBones.slice(0, rig.allBones.length - rig.fingerAxes.length) : rig.allBones),
+      ...rig.twist.map((tw) => tw.bone),
+    ];
     for (const b of trackedBones) trackMap.set(b.name, []);
 
     const q = new THREE.Quaternion();
@@ -573,6 +625,7 @@ export function buildExportAnimationClips(
       const t = (i / steps) * duration;
       times.push(t);
       evaluateRigPose(rig, metrics, 'neutral', animId, true, t, posture, DEFAULT_CUSTOM_JOINTS, extraArmOutward, options);
+      updateRigTwist(rig, false);
 
       hipsPosValues.push(rig.hips.position.x, rig.hips.position.y, rig.hips.position.z);
       for (const b of trackedBones) {

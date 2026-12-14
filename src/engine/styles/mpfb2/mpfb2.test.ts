@@ -283,7 +283,7 @@ test('all 4 MPFB2 rig presets cover 100% of base and subdivided vertices cleanly
     try {
       const bodyMesh = assembly.rig.root.getObjectByName('MPFB2_Body');
       assert.ok(bodyMesh instanceof THREE.SkinnedMesh, `${preset}: missing MPFB2_Body`);
-      const check = validateSkinAttributes(bodyMesh.geometry, assembly.rig.allBones.length);
+      const check = validateSkinAttributes(bodyMesh.geometry, assembly.rig.skeleton.bones.length);
       assert.equal(check.valid, true, `${preset} assembly weights invalid: ${check.reason ?? ''}`);
       assert.ok(assembly.metrics.totalHeight > 1.4 && assembly.metrics.totalHeight < 2.2);
     } finally {

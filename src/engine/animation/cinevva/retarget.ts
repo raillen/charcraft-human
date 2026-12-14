@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HumanoidRig, BodyMetrics } from '../../rigSystem';
+import { updateRigTwist } from '../../rigTwist';
 import { getCinevvaClipInfo } from './catalog';
 import { sampleSourceClip, wrapClipTime, type ParsedClip, type ParsedPack, type SourceSkeleton } from './glb';
 import { getLoadedCinevvaClip, type LoadedCinevvaClip } from './loader';
@@ -414,21 +415,24 @@ export function createRetargetedExportClip(
   const rootMotion: 'in-place' | 'full' = options.rootMotion ?? (info.rootMotion ? 'full' : 'in-place');
   const steps = Math.min(600, Math.max(2, Math.round(duration * fps)));
 
-  const savedPos = rig.allBones.map((b) => b.position.clone());
-  const savedQuat = rig.allBones.map((b) => b.quaternion.clone());
+  // Export roll helpers too, so engines that play the clip keep the twist spread.
+  const animated = rig.skeleton.bones;
+  const savedPos = animated.map((b) => b.position.clone());
+  const savedQuat = animated.map((b) => b.quaternion.clone());
 
   const times: number[] = [];
   const hipsValues: number[] = [];
   const trackValues = new Map<THREE.Bone, number[]>();
-  rig.allBones.forEach((b) => trackValues.set(b, []));
+  animated.forEach((b) => trackValues.set(b, []));
 
   try {
     for (let i = 0; i <= steps; i++) {
       const t = (i / steps) * duration;
       times.push(t);
       evaluateLoadedCinevvaClipOnRig(rig, metrics, loaded, t, { rootMotion, loop: options.loop ?? false });
+      updateRigTwist(rig, false);
       hipsValues.push(rig.hips.position.x, rig.hips.position.y, rig.hips.position.z);
-      for (const bone of rig.allBones) {
+      for (const bone of animated) {
         const values = trackValues.get(bone)!;
         const q = bone.quaternion;
         const prev = values.length - 4;
@@ -440,7 +444,7 @@ export function createRetargetedExportClip(
       }
     }
   } finally {
-    rig.allBones.forEach((bone, i) => {
+    animated.forEach((bone, i) => {
       bone.position.copy(savedPos[i]);
       bone.quaternion.copy(savedQuat[i]);
     });
@@ -450,7 +454,7 @@ export function createRetargetedExportClip(
   const tracks: THREE.KeyframeTrack[] = [
     new THREE.VectorKeyframeTrack(`${rig.hips.name}.position`, times, hipsValues),
   ];
-  for (const bone of rig.allBones) {
+  for (const bone of animated) {
     tracks.push(new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, trackValues.get(bone)!));
   }
   return new THREE.AnimationClip(info.label || info.source, duration, tracks);
