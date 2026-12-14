@@ -372,7 +372,16 @@ export function evaluateLoadedCinevvaClipOnRig(
   );
 
   rig.root.updateMatrixWorld(true);
-  if (info.grounded) {
+  if (info.kind === 'pose') {
+    // Static poses carry no reliable root height (many float or sink once the
+    // pelvis delta is rescaled): rest the lowest contact point on the floor,
+    // moving the body down as well as up.
+    const shift = poseFloorShift(rig, ctx.restAnkleY);
+    if (Math.abs(shift) > 1e-5) {
+      rig.hips.position.y += shift;
+      rig.root.updateMatrixWorld(true);
+    }
+  } else if (info.grounded) {
     const minAnkleY = Math.min(rig.footL.getWorldPosition(new THREE.Vector3()).y, rig.footR.getWorldPosition(new THREE.Vector3()).y);
     const lift = THREE.MathUtils.clamp(ctx.restAnkleY - minAnkleY, 0, 0.25);
     if (lift > 1e-5) {
@@ -380,6 +389,32 @@ export function evaluateLoadedCinevvaClipOnRig(
       rig.root.updateMatrixWorld(true);
     }
   }
+}
+
+/**
+ * Vertical shift that puts a static pose's lowest contact on the floor. Each
+ * contact joint carries the height it sits at when touching the ground (ankle
+ * at its rest height, a kneeling knee, a seated pelvis, a planted hand).
+ */
+export function poseFloorShift(rig: HumanoidRig, restAnkleY: number): number {
+  const rootY = rig.root.getWorldPosition(new THREE.Vector3()).y;
+  const contacts: Array<[THREE.Bone, number]> = [
+    [rig.footL, restAnkleY],
+    [rig.footR, restAnkleY],
+    [rig.shinL, restAnkleY * 0.55],
+    [rig.shinR, restAnkleY * 0.55],
+    [rig.hips, restAnkleY * 1.3],
+    [rig.handL, restAnkleY * 0.35],
+    [rig.handR, restAnkleY * 0.35],
+    [rig.head, restAnkleY * 1.1],
+  ];
+  const p = new THREE.Vector3();
+  let shift = Infinity;
+  for (const [bone, contactY] of contacts) {
+    const y = bone.getWorldPosition(p).y - rootY;
+    shift = Math.min(shift, y - contactY);
+  }
+  return Number.isFinite(shift) ? THREE.MathUtils.clamp(-shift, -0.6, 0.6) : 0;
 }
 
 /**

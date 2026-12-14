@@ -82,7 +82,7 @@ export const SEARCH_TARGETS: readonly SearchTarget[] = [
   target('rig', 'Rigging e poses', 'rig pose esqueleto animação'),
   target('rig', 'Esqueleto base (MPFB2)', 'rig preset mixamo game engine ossos'),
   target('rig', 'Pose estática', 'pose tpose apose'),
-  target('rig', 'Animação', 'animação idle walk run clipe'),
+  target('rig', 'Animação procedural', 'animação idle walk run clipe'),
   target('rig', 'Biblioteca Cinevva CC0 (359)', 'cinevva animação motion clip combate locomoção'),
   target('rig', 'Poses BVH MakeHuman (41)', 'pose bvh makehuman sentar parado'),
   target('export', 'Exportação', 'exportar glb obj json png download creditos'),

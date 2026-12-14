@@ -18,6 +18,8 @@ import {
   listCinevvaClips,
   loadAllCinevvaFromDiskSync,
 } from './index';
+import { poseFloorShift } from './retarget';
+import { computeClipThumbnail, THUMB_GRID, THUMB_JOINTS, type ThumbnailFile } from './thumbnails';
 
 setRawProvider({
   base: () => readFileSync(join(process.cwd(), 'assets/makehuman/base.obj'), 'utf8'),
@@ -268,4 +270,39 @@ test('evaluateRigPose + buildExportAnimationClips honor externalClipId; unknown 
   const clips = buildExportAnimationClips(rig, metrics, { externalClipId: 'walk-loop' });
   assert.equal(clips.length, 1);
   assert.equal(clips[0].name, getLoadedCinevvaClip('walk-loop')!.info.label);
+});
+
+test('static poses rest their lowest contact on the floor (no floating, no sinking)', () => {
+  const { rig, metrics } = makePlacedRig('mpfb2');
+  const restAnkleY = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+  const poses = getCinevvaCatalog().filter((c) => c.kind === 'pose');
+  assert.ok(poses.length > 50, 'pose catalog loaded');
+  for (const info of poses) {
+    evaluateCinevvaClipOnRig(rig, metrics, info.id, info.duration * 0.5);
+    const shift = poseFloorShift(rig, restAnkleY);
+    assert.ok(Math.abs(shift) < 0.005, `${info.id}: residual floor shift ${shift.toFixed(3)}`);
+    const lowestAnkle = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+    assert.ok(lowestAnkle > restAnkleY * 0.3, `${info.id}: ankle ${lowestAnkle.toFixed(3)} not under floor`);
+  }
+});
+
+test('baked clip thumbnails cover the catalog and stay inside the card grid', () => {
+  const file = JSON.parse(
+    readFileSync(join(process.cwd(), 'public/assets/animations/thumbnails.json'), 'utf8'),
+  ) as ThumbnailFile;
+  assert.deepEqual([...file.joints], [...THUMB_JOINTS]);
+  for (const info of getCinevvaCatalog()) {
+    const thumb = file.clips[info.id];
+    assert.ok(thumb, `${info.id}: thumbnail baked (run tools/build_anim_thumbnails.ts)`);
+    assert.equal(thumb.frames.length, info.kind === 'pose' ? 1 : 6, `${info.id}: frame count`);
+    for (const frame of thumb.frames) {
+      assert.equal(frame.length, THUMB_JOINTS.length * 3);
+      assert.ok(frame.every((v) => Number.isInteger(v) && v >= 0 && v <= THUMB_GRID), `${info.id}: in grid`);
+    }
+  }
+  // Fresh bake of a standing pose: head above pelvis above feet (y grows downward).
+  const loaded = getLoadedCinevvaClip('idle-loop')!;
+  const frame = computeClipThumbnail(loaded.pack.skeleton, loaded.clip, 1).frames[0];
+  const y = (name: (typeof THUMB_JOINTS)[number]) => frame[THUMB_JOINTS.indexOf(name) * 3 + 1];
+  assert.ok(y('Head') < y('pelvis') && y('pelvis') < y('foot_l'), 'idle thumbnail is upright');
 });
