@@ -46,9 +46,40 @@ function cmu(id: string, label: string, duration: number): MocapClipInfo {
 }
 
 /**
+ * Neutral standing rest for the Bandai dataset-1 skeleton (shared by every
+ * file; only root offsets and end sites differ). Its zero-rotation pose lies
+ * along local X and the walk files start mid-stride, so the rest is this fixed
+ * table: local rotations of `dataset-1_byebye_normal_001.bvh` frame 0, the most
+ * neutral stance found (straight legs, feet forward, upright torso).
+ */
+export const BANDAI_NEUTRAL_REST: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  joint_Root: [0, 0, 0, 1],
+  Hips: [-0.02074, -0.02857, 0.69105, 0.72194],
+  Spine: [0.70329, 0.02504, -0.06408, 0.70757],
+  Chest: [-0.00715, 0.05688, 0.03443, 0.99776],
+  Neck: [0.01277, 0.0174, 0.03282, 0.99923],
+  Head: [0.02759, 0.0032, -0.00814, 0.99958],
+  Shoulder_L: [-0.49196, -0.51015, -0.48794, 0.50955],
+  UpperArm_L: [-0.09216, 0.11894, -0.65875, 0.73716],
+  LowerArm_L: [0, -0.20478, 0, 0.97881],
+  Hand_L: [0.28946, -0.03899, -0.02024, 0.95618],
+  Shoulder_R: [0.51145, -0.49121, 0.50959, 0.48729],
+  UpperArm_R: [-0.11513, 0.13099, -0.6249, 0.76098],
+  LowerArm_R: [0, -0.20479, -0.00001, 0.97881],
+  Hand_R: [0.29112, -0.02886, -0.05925, 0.95441],
+  UpperLeg_L: [0.00988, -0.06616, -0.99727, 0.03125],
+  LowerLeg_L: [0, 0.11457, 0, 0.99341],
+  Foot_L: [-0.00715, -0.53313, -0.00922, 0.84595],
+  Toes_L: [0, -0.1442, 0, 0.98955],
+  UpperLeg_R: [0.9949, 0.051, -0.00822, -0.08668],
+  LowerLeg_R: [0, 0.08121, 0, 0.9967],
+  Foot_R: [0.00287, -0.49423, 0.03019, 0.8688],
+  Toes_R: [0, -0.14417, 0, 0.98955],
+};
+
+/**
  * Bandai files: `dataset-1_<content>_<style>_001.bvh`, 30 fps, centimetres.
- * `range` holds a seamless cycle (found with findBvhLoop); its first frame
- * doubles as rest pose because the zero-rotation pose is not a usable stance.
+ * `range` holds a seamless cycle (found with findBvhLoop).
  */
 function bandai(content: string, style: string, label: string, range: [number, number], loop = true): MocapClipInfo {
   const file = `dataset-1_${content}_${style}_001.bvh`;
@@ -63,7 +94,7 @@ function bandai(content: string, style: string, label: string, range: [number, n
     rootMotion: false,
     grounded: true,
     duration: (range[1] - range[0]) / 30,
-    bvh: { unitScale: 0.01, restFrame: range[0], range, facing: { left: 'UpperLeg_L', right: 'UpperLeg_R' } },
+    bvh: { unitScale: 0.01, restRotations: BANDAI_NEUTRAL_REST, range, facing: { left: 'UpperLeg_L', right: 'UpperLeg_R' } },
   };
 }
 
