@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .cache/
+
+# Heavy runtime assets live on the `assets` branch (npm run assets:fetch).
+/public/assets/

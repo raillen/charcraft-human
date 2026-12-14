@@ -9,6 +9,7 @@
 
 import { MIXAMO_SAMPLE_CLIPS } from './mixamoSamples';
 import { BANDAI_CLIPS, CMU_CLIPS } from './mocapLibraries';
+import { resolveAssetBaseUrl } from '../../assetBase';
 
 export type CinevvaClipKind = 'motion' | 'pose';
 export type CinevvaClipGroup =
@@ -93,9 +94,7 @@ export function listCinevvaClips(filter: { group?: string; kind?: CinevvaClipKin
 }
 
 function resolveCinevvaBaseUrl(): string {
-  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
-  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
-  return `${normalized}assets/animations`;
+  return `${resolveAssetBaseUrl()}animations`;
 }
 
 export const CINEVVA_DEFAULT_BASE_URL = resolveCinevvaBaseUrl();

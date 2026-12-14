@@ -12,11 +12,10 @@ import {
 } from './data';
 import { collectCommonInteractiveTargets, computeMpfb2TargetStack } from './targetMapping';
 import { Mpfb2MaskBuffers } from './types';
+import { resolveAssetBaseUrl } from '../../assetBase';
 
-function resolveAssetBaseUrl(): string {
-  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
-  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
-  return `${normalized}assets/mpfb2`;
+function resolveMpfb2BaseUrl(): string {
+  return `${resolveAssetBaseUrl()}mpfb2`;
 }
 
 const inFlightRequests = new Map<string, Promise<void>>();
@@ -45,7 +44,7 @@ async function decodePossiblyGzippedText(response: Response): Promise<string> {
 }
 
 async function fetchTargetText(relativePath: string): Promise<string | null> {
-  const url = `${resolveAssetBaseUrl()}/targets/${relativePath}`;
+  const url = `${resolveMpfb2BaseUrl()}/targets/${relativePath}`;
   const response = await fetch(url);
   if (!response.ok) return null;
   return decodePossiblyGzippedText(response);
@@ -85,7 +84,7 @@ async function preloadSkinMasks(): Promise<void> {
   if (existing) return existing;
 
   const task = (async () => {
-    const base = resolveAssetBaseUrl();
+    const base = resolveMpfb2BaseUrl();
     const maskSize = 1024;
     const [sss, lips, fingernails, toenails, eyelids, ears, face, aureolae] = await Promise.all([
       loadGrayChannel(`${base}/textures/sss.png`, maskSize),
@@ -124,7 +123,7 @@ async function preloadBaseAssets(): Promise<void> {
   if (existing) return existing;
 
   const task = (async () => {
-    const base = resolveAssetBaseUrl();
+    const base = resolveMpfb2BaseUrl();
     const [objText, vgJson, macroJson] = await Promise.all([
       fetchText(`${base}/3dobjs/base.obj`),
       fetchText(`${base}/mesh_metadata/basemesh_vertex_groups.json`),
@@ -146,7 +145,7 @@ async function preloadRigAssets(preset: Mpfb2RigPreset): Promise<void> {
   if (existing) return existing;
 
   const task = (async () => {
-    const base = resolveAssetBaseUrl();
+    const base = resolveMpfb2BaseUrl();
     const [rigJson, weightsJson] = await Promise.all([
       fetchText(`${base}/rigs/standard/rig.${preset}.json`),
       fetchText(`${base}/rigs/standard/weights.${preset}.json`),

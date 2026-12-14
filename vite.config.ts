@@ -4,8 +4,32 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+/**
+ * Heavy runtime assets live on the repository's `assets` branch, not on the code
+ * branch (Google AI Studio imports only the first 1000 files of a repository).
+ * With a local copy in public/assets/ (`npm run assets:fetch`, CI, Pages deploy)
+ * the app serves it itself; without one it loads the published copy from
+ * GitHub Pages. VITE_ASSET_BASE_URL overrides the choice. See src/engine/assetBase.ts.
+ */
+const PUBLISHED_ASSET_BASE = 'https://raillen.github.io/charcraft-human/assets/';
+
+function resolveAssetBaseOverride(): string {
+  if (process.env.VITE_ASSET_BASE_URL) {
+    return process.env.VITE_ASSET_BASE_URL;
+  }
+  const localAssets = path.resolve(import.meta.dirname, 'public/assets/mpfb2');
+  return fs.existsSync(localAssets) ? '' : PUBLISHED_ASSET_BASE;
+}
+
 export default defineConfig(() => {
+  const assetBase = resolveAssetBaseOverride();
+  if (assetBase) {
+    console.info(`[polyforge] public/assets/ ausente: assets carregados de ${assetBase}`);
+  }
   return {
+    define: {
+      __POLYFORGE_ASSET_BASE__: JSON.stringify(assetBase),
+    },
     plugins: [
       react(),
       tailwindcss(),
