@@ -46,7 +46,7 @@ src/
 │   ├── garments/            Fitting procedural, bodyFit (shrinkwrap), cobertura e colisão
 │   ├── hair/                Cabelo procedural por cards e shells (para estilos sem pack)
 │   ├── animation/
-│   │   ├── cinevva/         Parser GLB, retarget por direção de osso, catálogo, miniaturas
+│   │   ├── cinevva/         Parser GLB/BVH, retarget (direção de osso + delta de repouso), catálogo, miniaturas
 │   │   └── faceAnimation.ts Piscar, expressões
 │   ├── shaders/             Material estilizado (toon, cel, painterly, PS1…) e PBR
 │   ├── textures/            Cache de texturas por chave (evicção com aposentadoria)
@@ -65,7 +65,7 @@ tools/                       Scripts de ingestão (Python) e bake de miniaturas 
 2. **Viewport.** `StudioViewportEngine.updateConfig` agrupa mudanças rápidas num único rebuild e espera os assets assíncronos (MPFB2, mhpacks, animação) antes de reconstruir.
 3. **Assembly.** `ModularCharacterAssembly.rebuildAll` compara assinaturas por módulo (`body`, `head`, `hair`, `top`, …) e reconstrói só o que mudou. Os builders do estilo ativo produzem `SkinnedMesh` ligados ao mesmo `HumanoidRig`.
 4. **Roupas mhpacks.** Fit `.mhclo` sobre o corpo morfado, depois clearance contra o corpo (consulta BVH de ponto mais próximo) e por fim oclusão: vértices do corpo cobertos são removidos com erosão no pescoço e nas bordas.
-5. **Animação.** O clipe procedural ou Cinevva é amostrado em espaço de mundo e retargetado por direção de osso para o rig canônico. Poses estáticas são apoiadas no chão pelo ponto de contato mais baixo.
+5. **Animação.** O clipe procedural ou Cinevva é amostrado em espaço de mundo e retargetado para o rig canônico (membros por direção de osso; tronco, clavículas e pés por delta em relação ao repouso). Poses estáticas são apoiadas no chão pelo ponto de contato mais baixo.
 6. **Render.** O shader ativo define se o material é PBR (`MeshStandard`/`Physical`) ou o `ShaderMaterial` estilizado.
 
 ---
@@ -112,7 +112,9 @@ tools/                       Scripts de ingestão (Python) e bake de miniaturas 
 - O parser GLB próprio:
   - Suporta tempos por canal.
   - Suporta CUBICSPLINE: pega o valor do meio de cada tripla de keyframe e trata a interpolação como linear.
-- O retarget usa a direção de cada osso, o que preserva as proporções do personagem em vez de copiar rotações locais.
+- O retarget usa a direção de cada osso nos braços, pernas e dedos, o que preserva as proporções do personagem em vez de copiar rotações locais e absorve a diferença T-pose × braços abaixados.
+- Quadril, coluna, pescoço, cabeça, clavículas e pés usam **delta em relação ao repouso**: com a fonte em repouso, esses ossos ficam no repouso do personagem. Os "vetores de osso" dessas regiões (pelve→spine_01, clavícula→braço, tornozelo→dedos) não significam a mesma coisa em cada rig; copiar a direção deles inclinava a pelve 25–45°, arqueava as costas, levantava os ombros e torcia os pés.
+- Por isso o repouso de cada fonte precisa ser uma postura neutra em pé. O Bandai usa uma tabela fixa (`BANDAI_NEUTRAL_REST`, tirada do quadro 0 de `byebye_normal`), já que os arquivos de caminhada começam no meio do passo.
 - Rigs de origem aceitos, detectados pelos nomes dos ossos:
   - Unreal/UAL (`pelvis`, `thigh_l`...): Cinevva e poses MakeHuman.
   - Mixamo (`mixamorig:Hips`, `LeftUpLeg`...), inclusive armatures em centímetros com escala 0.01.

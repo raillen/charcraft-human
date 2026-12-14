@@ -23,6 +23,10 @@ import { getLoadedCinevvaClip, type LoadedCinevvaClip } from './loader';
  * locals are recovered hierarchically: q_local = Q_parent_world^-1 * Qt_world,
  * which also folds source-only intermediate bones (e.g. spine_02) into their
  * canonical children.
+ *
+ * Exception (REST_DELTA_BONES): torso, clavicles and feet use Ft = identity,
+ * i.e. pure rest-delta transfer. Their bone vectors are not comparable across
+ * rigs, and matching them tilted the pelvis and pitched the feet.
  */
 
 /**
@@ -204,6 +208,20 @@ const CANONICAL_CHILD: Record<string, string> = {
 };
 
 type SecondaryRole = 'hinge' | 'forward' | 'projectedForward';
+
+/**
+ * Bones retargeted by pure world-space rest-delta transfer (Ft = identity):
+ * at the source rest pose they stay exactly at the canonical rest. Their
+ * "bone vectors" (pelvis->spine_01, clavicle->upperarm, ankle->ball) mean
+ * different things on every rig, so matching directions tilted the pelvis
+ * 25-45 deg, zig-zagged the spine, shrugged the clavicles and pitched the
+ * feet. Every supported source rests upright with level clavicles and flat
+ * feet, so the delta from rest is the anatomically meaningful quantity.
+ * Arms/legs/fingers keep direction alignment (T-pose vs arms-down rest).
+ */
+const REST_DELTA_BONES = new Set([
+  'Hips', 'Spine', 'Chest', 'Neck', 'Head', 'Shoulder_L', 'Shoulder_R', 'Foot_L', 'Foot_R',
+]);
 
 function secondaryRoleFor(canonicalName: string): SecondaryRole {
   if (canonicalName.startsWith('Shoulder')) return 'projectedForward';
@@ -416,7 +434,9 @@ export function buildRetargetContext(
     const hs0 = orthonormalSecondary(hsPreferred, ds0, WORLD_RIGHT);
 
     const sourceRestQuat = facing.clone().multiply(skeleton.restWorldQuaternions[sourceIndex]);
-    const targetRestFrame = restAlignmentFrame(st, ot, hs0, ds0);
+    const targetRestFrame = REST_DELTA_BONES.has(bone.name)
+      ? new THREE.Quaternion()
+      : restAlignmentFrame(st, ot, hs0, ds0);
     const alignment = sourceRestQuat.clone().invert().multiply(targetRestFrame);
     entries.push({ bone, sourceIndex, alignment });
   }

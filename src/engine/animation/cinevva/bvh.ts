@@ -7,9 +7,11 @@ import type { BoneTrack, ParsedClip, ParsedPack, SourceBone, SourceSkeleton } fr
  *
  * The result is a `ParsedPack` in Y-up metres that the rest-basis retargeter
  * consumes like any GLB pack. Two things make raw mocap usable as a source:
- *  - the rest pose can be taken from a frame (Bandai joints are offset along
- *    their local X, so the zero-rotation pose is meaningless; CMU's frame 0 is
- *    a T-pose with corrective rotations);
+ *  - the rest pose can be taken from a frame (CMU's frame 0 is a T-pose with
+ *    corrective rotations) or from a fixed rotation table (Bandai joints are
+ *    offset along their local X, so the zero-rotation pose is meaningless, and
+ *    its walk files start mid-stride). The rest must be a neutral standing
+ *    pose: the retarget transfers torso and foot motion as a delta from it;
  *  - the motion is yawed to face the rest pose and put on the floor, so a clip
  *    recorded walking diagonally across the stage still plays facing forward.
  */
@@ -158,6 +160,12 @@ export interface BvhPackOptions {
   unitScale: number;
   /** Frame whose local transforms form the rest pose (default: offsets, no rotation). */
   restFrame?: number;
+  /**
+   * Fixed rest local rotations [x, y, z, w] by joint name, over the offsets
+   * (wins over restFrame). The retarget transfers torso/clavicle/foot motion
+   * as a delta from rest, so the rest must be a neutral standing pose.
+   */
+  restRotations?: Readonly<Record<string, readonly [number, number, number, number]>>;
   /** Inclusive source frame range of the clip (default: every frame). */
   range?: [number, number];
   /** Keep every n-th frame (e.g. 4 turns 120 fps into 30 fps). */
@@ -222,7 +230,13 @@ export function bvhToPack(file: string, clipName: string, doc: BvhDocument, opti
   // Rest locals.
   const restPos = vecs();
   const restQuat = quats();
-  if (options.restFrame !== undefined && doc.frames[options.restFrame]) {
+  if (options.restRotations) {
+    doc.joints.forEach((joint, j) => {
+      restPos[j].fromArray(joint.offset).multiplyScalar(unitScale);
+      const q = options.restRotations![joint.name];
+      if (q) restQuat[j].set(q[0], q[1], q[2], q[3]).normalize();
+    });
+  } else if (options.restFrame !== undefined && doc.frames[options.restFrame]) {
     frameLocals(doc, doc.frames[options.restFrame], unitScale, restPos, restQuat);
   } else {
     doc.joints.forEach((joint, j) => restPos[j].fromArray(joint.offset).multiplyScalar(unitScale));

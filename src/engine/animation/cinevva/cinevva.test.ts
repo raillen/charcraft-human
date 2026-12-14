@@ -321,6 +321,31 @@ test('baked clip thumbnails cover the catalog and stay inside the card grid', ()
   assert.ok(y('Head') < y('pelvis') && y('pelvis') < y('foot_l'), 'idle thumbnail is upright');
 });
 
+const REST_DELTA = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'Shoulder_L', 'Shoulder_R', 'Foot_L', 'Foot_R'];
+
+/**
+ * Torso, clavicles and feet carry the source's world rotation relative to its
+ * rest (seen through the facing correction): at the source rest they sit at
+ * the canonical rest, so rig-specific bone vectors cannot tilt the pelvis,
+ * arch the back, shrug the shoulders or pitch the feet.
+ */
+function assertRestDelta(
+  ctx: ReturnType<typeof getRetargetContext>,
+  sk: LoadedCinevvaClip['pack']['skeleton'],
+  sourceWorldQuat: THREE.Quaternion[],
+  label: string,
+): void {
+  for (const name of REST_DELTA) {
+    const entry = ctx.entries.find((e) => e.bone.name === name);
+    assert.ok(entry, `${label}: ${name} mapped`);
+    const faced = (q: THREE.Quaternion) => ctx.facing.clone().multiply(q);
+    const expected = faced(sourceWorldQuat[entry.sourceIndex])
+      .multiply(faced(sk.restWorldQuaternions[entry.sourceIndex]).invert());
+    const angle = worldQuat(entry.bone).angleTo(expected);
+    assert.ok(angle < 0.01, `${label}: ${name} rest-delta off by ${(angle * 180 / Math.PI).toFixed(2)} deg`);
+  }
+}
+
 // Mixamo test clips: optional local cache (npx tsx tools/fetch_mixamo_samples.ts).
 const mixamoLoaded = loadMixamoSamplesFromDiskSync();
 const mixamoSkip = mixamoLoaded.length === 0 ? 'Mixamo cache absent (run tools/fetch_mixamo_samples.ts)' : false;
@@ -338,7 +363,6 @@ test('mixamo rigs retarget exactly: bone directions match the facing-corrected s
   const restAnkleY = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
   const byName = (name: string) => rig.allBones.find((b) => b.name === name)!;
   const pairs: Array<[string, string, string, string]> = [
-    ['Hips', 'Spine', 'Hips', 'Spine'], ['Chest', 'Neck', 'Spine2', 'Neck'], ['Neck', 'Head', 'Neck', 'Head'],
     ['Thigh_L', 'Shin_L', 'LeftUpLeg', 'LeftLeg'], ['Shin_L', 'Foot_L', 'LeftLeg', 'LeftFoot'],
     ['Thigh_R', 'Shin_R', 'RightUpLeg', 'RightLeg'], ['Shin_R', 'Foot_R', 'RightLeg', 'RightFoot'],
     ['UpperArm_L', 'Forearm_L', 'LeftArm', 'LeftForeArm'], ['Forearm_L', 'Hand_L', 'LeftForeArm', 'LeftHand'],
@@ -362,6 +386,7 @@ test('mixamo rigs retarget exactly: bone directions match the facing-corrected s
         const source = pos[idx(sb)].clone().sub(pos[idx(sa)]).applyQuaternion(ctx.facing).normalize();
         assert.ok(target.dot(source) > 0.999, `${info.id} ${a}->${b}: dot ${target.dot(source).toFixed(4)}`);
       }
+      assertRestDelta(ctx, sk, quat, info.id);
       // Canonical convention after facing correction: left hip on +X, head up.
       assert.ok(worldPos(rig.thighL).x > worldPos(rig.thighR).x, `${info.id}: left thigh on +X`);
       assert.ok(worldPos(rig.head).y > worldPos(rig.hips).y, `${info.id}: upright`);
@@ -489,14 +514,12 @@ test('mocap clips resolve by id and keep their own groups', () => {
 
 type Pair = [string, string, string, string];
 const CMU_PAIRS: Pair[] = [
-  ['Neck', 'Head', 'Neck1', 'Head'],
   ['Thigh_L', 'Shin_L', 'LeftUpLeg', 'LeftLeg'], ['Shin_L', 'Foot_L', 'LeftLeg', 'LeftFoot'],
   ['Thigh_R', 'Shin_R', 'RightUpLeg', 'RightLeg'], ['Shin_R', 'Foot_R', 'RightLeg', 'RightFoot'],
   ['UpperArm_L', 'Forearm_L', 'LeftArm', 'LeftForeArm'], ['Forearm_L', 'Hand_L', 'LeftForeArm', 'LeftHand'],
   ['UpperArm_R', 'Forearm_R', 'RightArm', 'RightForeArm'], ['Forearm_R', 'Hand_R', 'RightForeArm', 'RightHand'],
 ];
 const BANDAI_PAIRS: Pair[] = [
-  ['Chest', 'Neck', 'Chest', 'Neck'], ['Neck', 'Head', 'Neck', 'Head'],
   ['Thigh_L', 'Shin_L', 'UpperLeg_L', 'LowerLeg_L'], ['Shin_L', 'Foot_L', 'LowerLeg_L', 'Foot_L'],
   ['Thigh_R', 'Shin_R', 'UpperLeg_R', 'LowerLeg_R'], ['Shin_R', 'Foot_R', 'LowerLeg_R', 'Foot_R'],
   ['UpperArm_L', 'Forearm_L', 'UpperArm_L', 'LowerArm_L'], ['Forearm_L', 'Hand_L', 'LowerArm_L', 'Hand_L'],
@@ -530,6 +553,7 @@ function checkMocapRetarget(clips: LoadedCinevvaClip[], pairs: Pair[], spinning:
         const source = pos[idx(sb)].clone().sub(pos[idx(sa)]).applyQuaternion(ctx.facing).normalize();
         assert.ok(target.dot(source) > 0.999, `${info.id} t=${t.toFixed(2)} ${a}->${b}: dot ${target.dot(source).toFixed(4)}`);
       }
+      assertRestDelta(ctx, sk, quat, `${info.id} t=${t.toFixed(2)}`);
       if (!spinning.has(info.id)) {
         assert.ok(worldPos(rig.thighL).x > worldPos(rig.thighR).x, `${info.id}: left thigh on +X`);
       }
