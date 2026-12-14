@@ -47,7 +47,7 @@ export const HairSection: React.FC<HairSectionProps> = ({
         onSelectMaterial={(hairMaterialId) => onPatchMhPacks({ hairMaterialId })}
       />
       <ColorField
-        label="Cor fallback"
+        label="Cor do cabelo"
         value={value.primaryColor}
         onChange={(primaryColor) => onPatch({ primaryColor })}
       />

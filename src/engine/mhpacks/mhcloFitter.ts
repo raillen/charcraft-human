@@ -1,4 +1,5 @@
 import type { MhcloAxisScale, MhcloBindingData } from './types';
+import { topFourInfluences } from '../rigTwist';
 
 const DEFAULT_SCALE_X: MhcloAxisScale = { v0: 5399, v1: 11998, denom: 1.48 };
 const DEFAULT_SCALE_Y: MhcloAxisScale = { v0: 791, v1: 881, denom: 2.3298 };
@@ -342,10 +343,7 @@ export function packAndExpandCanonicalMaps(
   const compactWgt = new Float32Array(cCount * 4);
 
   for (let i = 0; i < cCount; i++) {
-    const entries = [...compactMaps[i].entries()]
-      .filter(([, w]) => w > 1e-6)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4);
+    const entries = topFourInfluences(compactMaps[i]);
 
     if (entries.length === 0) {
       compactIdx[i * 4] = 0;

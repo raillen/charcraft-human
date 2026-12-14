@@ -1,3 +1,4 @@
+import { topFourInfluences } from '../../rigTwist';
 /**
  * Real MakeHuman skinning weights (CC0 default_weights.mhw) aggregated
  * onto the canonical rig bone names, supporting both welded compact vertices
@@ -27,6 +28,12 @@ export function mhNamesFor(canonical: string): string[] {
       case 'Thigh': return [`upperleg01.${side}`, `upperleg02.${side}`];
       case 'Shin': return [`lowerleg01.${side}`, `lowerleg02.${side}`];
       case 'Foot': return [`foot.${side}`, ...toes(side)];
+      // Roll helpers come after the primary limb bones in the skeleton, so these
+      // later reverse-map entries move the split MakeHuman segments onto them.
+      case 'UpperArmRoll': return [`upperarm01.${side}`];
+      case 'ElbowRoll': return [`lowerarm01.${side}`];
+      case 'WristRoll': return [`lowerarm02.${side}`];
+      case 'KneeRoll': return [`lowerleg01.${side}`];
       default: return [];
     }
   }
@@ -129,7 +136,7 @@ export function buildRealSkinWeights(
   const compactIdx = new Uint16Array(compactVertexCount * 4);
   const compactWgt = new Float32Array(compactVertexCount * 4);
   for (let v = 0; v < compactVertexCount; v++) {
-    const entries = [...acc[v].entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const entries = topFourInfluences(acc[v]);
     if (entries.length === 0) return null;
     let sum = 0;
     for (const [, w] of entries) sum += w;

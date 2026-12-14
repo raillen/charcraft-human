@@ -104,7 +104,7 @@ test('skirt, torso and pelvis are skinned and follow their animated bones', () =
   try {
     const skirt = built.rig.root.getObjectByName('Skirt_Skinned');
     assert.ok(skirt instanceof THREE.SkinnedMesh);
-    assert.equal(validateSkinAttributes(skirt.geometry, built.rig.allBones.length).valid, true);
+    assert.equal(validateSkinAttributes(skirt.geometry, built.rig.skeleton.bones.length).valid, true);
     const before = new THREE.Vector3().fromBufferAttribute(skirt.geometry.attributes.position, 0);
     evaluateRigPose(built.rig, built.metrics, 'neutral', 'walk', true, 0.25, 'upright', neutralJoints);
     built.rig.root.updateMatrixWorld(true);
@@ -115,7 +115,7 @@ test('skirt, torso and pelvis are skinned and follow their animated bones', () =
 
     built.rig.root.traverse((object) => {
       if (!(object instanceof THREE.SkinnedMesh)) return;
-      const result = validateSkinAttributes(object.geometry, built.rig.allBones.length);
+      const result = validateSkinAttributes(object.geometry, built.rig.skeleton.bones.length);
       assert.equal(result.valid, true, `${object.name}: ${result.reason ?? ''}`);
     });
   } finally {
@@ -167,7 +167,7 @@ test('cape is skinned, collides with the legs and bends from the shoulders', () 
   try {
     const cape = built.rig.root.getObjectByName('Cape_Skinned');
     assert.ok(cape instanceof THREE.SkinnedMesh);
-    assert.equal(validateSkinAttributes(cape.geometry, built.rig.allBones.length).valid, true);
+    assert.equal(validateSkinAttributes(cape.geometry, built.rig.skeleton.bones.length).valid, true);
     assert.ok(cape.material.userData.clothLegCollision);
     assert.ok(cape.userData.secondaryFlex);
     const position = cape.geometry.attributes.position;

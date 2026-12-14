@@ -10,7 +10,7 @@ import {
 } from '../types/character';
 import { ModularCharacterAssembly } from './characterBuilder';
 import { getStyleModule } from './styles/registry';
-import { applyHandGrip, evaluateRigPose, getExtraArmOutward } from './rigSystem';
+import { applyHandGrip, evaluateRigPose, getExtraArmOutward, updateRigTwist } from './rigSystem';
 import { getPoseCollisionSettings, PoseObstacle } from './anatomy/poseCollision';
 import {
   evaluateLoadedCinevvaClipOnRig,
@@ -83,6 +83,7 @@ export class StudioViewportEngine {
   private lastTickMs = 0;
   private animTime = 0;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncToken = 0;
   private motionState = createMotionState();
   private lightState: SceneLightState = {
     keyDir: DEFAULT_SCENE_LIGHT_STATE.keyDir.clone(),
@@ -149,6 +150,11 @@ export class StudioViewportEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    // Roll helpers follow whatever pose/clip code ran this frame (after the scene's
+    // world-matrix update, before skeletons upload their bone matrices).
+    this.scene.onBeforeRender = () => {
+      if (this.character) updateRigTwist(this.character.rig);
+    };
 
     // Studio RoomEnvironment PMREM reflections (runs on both GPU & software WebGL)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -307,6 +313,38 @@ export class StudioViewportEngine {
     this.renderer.render(this.scene, this.activeCamera);
   }
 
+  /**
+   * Load any style/wardrobe assets the latest config needs *before* syncing the
+   * character. Syncing first and then rebuilding once the new assets arrived ran
+   * the (expensive) garment-fit pass twice per randomize.
+   */
+  private async applyConfigWhenAssetsReady(): Promise<void> {
+    const token = ++this.syncToken;
+    const config = this.currentConfig;
+    const mod = getStyleModule(config.artStyle);
+    let loadedNew = false;
+    try {
+      loadedNew = mod.ensureAssets ? await mod.ensureAssets(config) : false;
+    } catch {
+      loadedNew = false;
+    }
+    // A newer config arrived while we were loading: let that one sync.
+    if (this.disposed || token !== this.syncToken) return;
+    const active = this.currentConfig;
+    if (loadedNew && this.hasRenderedBody) {
+      this.character.rebuildAll(active, this.currentViewport.wireframe);
+    } else {
+      this.character.syncConfig(active, this.currentViewport.wireframe, this.animTime);
+    }
+    this.evaluatePoseNow();
+    this.emitStats();
+    this.updateLoopState();
+    this.requestRender();
+    // Handles first framing and late-arriving animation clips; style assets are
+    // already loaded so this does not trigger another garment pass.
+    void this.ensureStyleAssets(active);
+  }
+
   public updateCharacter(config: CharacterConfig): void {
     this.currentConfig = config;
     // Character rebuilds run expensive garment-fit solvers synchronously.
@@ -316,12 +354,7 @@ export class StudioViewportEngine {
     this.syncTimer = setTimeout(() => {
       this.syncTimer = null;
       if (this.disposed) return;
-      this.character.syncConfig(this.currentConfig, this.currentViewport.wireframe, this.animTime);
-      this.evaluatePoseNow();
-      this.emitStats();
-      this.updateLoopState();
-      this.requestRender();
-      void this.ensureStyleAssets(this.currentConfig);
+      void this.applyConfigWhenAssetsReady();
     }, 60);
     this.evaluatePoseNow();
     this.updateLoopState();
@@ -433,7 +466,8 @@ export class StudioViewportEngine {
 
   public focusOn(
     part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL',
-    distance = 0.6
+    distance = 0.6,
+    fromBack = false
   ): void {
     const rig = this.character.rig;
     const bone =
@@ -447,7 +481,8 @@ export class StudioViewportEngine {
     const p = new THREE.Vector3();
     bone.getWorldPosition(p);
     this.controls.target.copy(p);
-    this.activeCamera.position.set(p.x + distance * 0.5, p.y + distance * 0.2, p.z + distance);
+    const dz = fromBack ? -distance : distance;
+    this.activeCamera.position.set(p.x + distance * 0.5, p.y + distance * 0.2, p.z + dz);
     this.controls.update();
     this.camTransitionActive = false;
     this.renderer.render(this.scene, this.activeCamera);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTintedHairTexture } from './hairTint';
 import { CharacterConfig, MhPackSlotId } from '../../types/character';
 import type { ModuleBuildContext, ModuleSlot } from '../builders/context';
 import type { HumanoidRig } from '../rigSystem';
@@ -406,18 +407,40 @@ export function prepareMhPackGarmentPass(
   return { geometriesById, deletedGlobalVerts };
 }
 
+/**
+ * Depth-layer rank per slot. Skinned garments are fitted a few millimetres off
+ * the body, but under animation the gap can collapse at bends (elbows, hips,
+ * shoulders) and the skin or an inner layer pokes through as flickering
+ * stripes. A small per-layer polygon offset keeps the outer layer winning.
+ */
+const GARMENT_LAYER_RANK: Partial<Record<MhPackSlotId, number>> = {
+  underwear: 1,
+  bottom: 2,
+  footwear: 2,
+  gloves: 2,
+  top: 3,
+  dress: 3,
+  suit: 3,
+};
+
 function createMaterialFromMhPack(
   ctx: ModuleBuildContext,
   slot: MhPackSlotId,
-  mat: MhPackMaterial
+  mat: MhPackMaterial,
+  isDefaultMaterial = true
 ): THREE.Material {
   const { config, wireframe } = ctx;
-  const diffuseMap = mat.diffuseTexture ? getLoadedMhPackTexture(mat.diffuseTexture) : null;
+  const sourceDiffuse = mat.diffuseTexture ? getLoadedMhPackTexture(mat.diffuseTexture) : null;
+  // Default hair materials follow the character's hair color (strand detail kept);
+  // explicitly chosen color variants (e.g. "ash", "black") keep their own texture.
+  const diffuseMap =
+    slot === 'hair' && isDefaultMaterial && sourceDiffuse
+      ? getTintedHairTexture(sourceDiffuse, config.hair.primaryColor) ?? sourceDiffuse
+      : sourceDiffuse;
   const normalMap = mat.normalTexture ? getLoadedMhPackTexture(mat.normalTexture) : null;
   const bumpMap = !normalMap && mat.bumpTexture ? getLoadedMhPackTexture(mat.bumpTexture) : null;
 
   const isAlphaCutoutSlot =
-    slot === 'hair' ||
     slot === 'eyelashes' ||
     slot === 'eyebrows' ||
     slot === 'facialhair';
@@ -430,8 +453,45 @@ function createMaterialFromMhPack(
     !isTranslucentGlass &&
     (hasAlphaCutout || mat.transparent || isAlphaCutoutSlot);
 
-  const fallbackColor =
-    slot === 'hair' && !diffuseMap ? config.hair.primaryColor : mat.diffuseColor;
+  const fallbackColor = mat.diffuseColor;
+
+  if (slot === 'hair') {
+    // Hair cards: matte-ish fibers with a soft sheen instead of a glossy
+    // dielectric, which lit every card edge seen at grazing angles as a white
+    // streak (the "plastic helmet" look). Alpha-to-coverage softens card edges.
+    const hairTint = new THREE.Color(config.hair.primaryColor);
+    const sheenColor = '#' + hairTint.clone().lerp(new THREE.Color('#ffffff'), 0.35).getHexString();
+    const hairMat = ctx.makeMat(
+      {
+        color: diffuseMap ? mat.diffuseColor : config.hair.primaryColor,
+        map: diffuseMap,
+        normalMap,
+        normalScale: (mat.normalIntensity ?? 1.0) * 0.6,
+        bumpMap,
+        bumpScale: 0.006,
+        roughness: Math.max(0.62, Math.min(0.85, mat.roughness + 0.2)),
+        metalness: 0,
+        sheen: 0.55,
+        sheenColor,
+        sheenRoughness: 0.42,
+        specularIntensity: 0.22,
+        transparent: false,
+        opacity: 1.0,
+        alphaTest: diffuseMap ? 0.42 : 0,
+        alphaToCoverage: Boolean(diffuseMap),
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        isHair: true,
+      },
+      config,
+      wireframe
+    );
+    if (hairMat instanceof THREE.MeshStandardMaterial) {
+      // Reflections from the studio environment map were the main source of the glossy look.
+      hairMat.envMapIntensity = 0.35;
+    }
+    return hairMat;
+  }
 
   return ctx.makeMat(
     {
@@ -445,11 +505,11 @@ function createMaterialFromMhPack(
       metalness: slot === 'eyewear' || slot === 'accessory' ? 0.14 : 0.04,
       transparent: isTranslucentGlass,
       opacity: isTranslucentGlass ? mat.opacity : 1.0,
-      alphaTest: useAlphaTest ? (slot === 'hair' ? 0.28 : 0.35) : 0,
+      alphaTest: useAlphaTest ? 0.35 : 0,
       alphaToCoverage: useAlphaTest && hasAlphaCutout,
       depthWrite: !isTranslucentGlass,
       side: !mat.backfaceCull || isAlphaCutoutSlot || useAlphaTest ? THREE.DoubleSide : THREE.FrontSide,
-      isHair: slot === 'hair',
+      layerOffset: GARMENT_LAYER_RANK[slot] ?? 0,
     },
     config,
     wireframe
@@ -486,6 +546,70 @@ export function collectMhPackDeletedGlobalVerts(
 }
 
 /**
+ * Quad rings of skin kept visible inside every garment opening. Body skin is
+ * removed under clothes to avoid poke-through, but a cut that ends exactly at
+ * the collar/cuff edge opens see-through gaps as soon as the neck or wrist moves
+ * relative to the fabric (and on heavier morphs that stretch the hem).
+ */
+const OCCLUSION_EROSION_RINGS = 1;
+
+/**
+ * Marks body quads whose 4 corners are all deleted, then erodes that hidden
+ * region by `rings` quads from every visible border so openings keep a margin.
+ */
+export function computeHiddenBodyQuads(
+  compactQuads: Uint32Array,
+  compactToGlobal: Int32Array,
+  deletedGlobal: Uint8Array,
+  rings: number
+): Uint8Array {
+  const quadCount = compactQuads.length / 4;
+  const hidden = new Uint8Array(quadCount);
+  for (let q = 0; q < quadCount; q++) {
+    const qOff = q * 4;
+    let all = true;
+    for (let k = 0; k < 4; k++) {
+      const g = compactToGlobal[compactQuads[qOff + k]];
+      if (g < 0 || deletedGlobal[g] !== 1) {
+        all = false;
+        break;
+      }
+    }
+    if (all) hidden[q] = 1;
+  }
+  if (rings <= 0) return hidden;
+  let vertCount = 0;
+  for (let i = 0; i < compactQuads.length; i++) {
+    if (compactQuads[i] + 1 > vertCount) vertCount = compactQuads[i] + 1;
+  }
+  const exposed = new Uint8Array(vertCount);
+  for (let r = 0; r < rings; r++) {
+    exposed.fill(0);
+    for (let q = 0; q < quadCount; q++) {
+      if (hidden[q]) continue;
+      const qOff = q * 4;
+      exposed[compactQuads[qOff]] = 1;
+      exposed[compactQuads[qOff + 1]] = 1;
+      exposed[compactQuads[qOff + 2]] = 1;
+      exposed[compactQuads[qOff + 3]] = 1;
+    }
+    for (let q = 0; q < quadCount; q++) {
+      if (!hidden[q]) continue;
+      const qOff = q * 4;
+      if (
+        exposed[compactQuads[qOff]] ||
+        exposed[compactQuads[qOff + 1]] ||
+        exposed[compactQuads[qOff + 2]] ||
+        exposed[compactQuads[qOff + 3]]
+      ) {
+        hidden[q] = 0;
+      }
+    }
+  }
+  return hidden;
+}
+
+/**
  * Filters `hm08` body triangle indices to hide faces whose original vertices are
  * all covered by equipped MakeHuman clothing. Works for both level-0 `hm08`
  * (`lowpolyres` and `mpfb2` subdiv=0) and level-1 Catmull-Clark (`mpfb2` subdiv=1).
@@ -504,19 +628,10 @@ export function filterBodyIndicesByDeletedVerts(
     const quadCount = compactQuads.length / 4;
     // Each original quad maps to 8 triangles (24 indices) in subdivisionLevel 1
     if (indices.length === quadCount * 24) {
+      const hidden = computeHiddenBodyQuads(compactQuads, compactToGlobal, deletedGlobal, OCCLUSION_EROSION_RINGS);
       const kept: number[] = [];
       for (let q = 0; q < quadCount; q++) {
-        const qOff = q * 4;
-        const g0 = compactToGlobal[compactQuads[qOff]];
-        const g1 = compactToGlobal[compactQuads[qOff + 1]];
-        const g2 = compactToGlobal[compactQuads[qOff + 2]];
-        const g3 = compactToGlobal[compactQuads[qOff + 3]];
-        const allHidden =
-          deletedGlobal[g0] === 1 &&
-          deletedGlobal[g1] === 1 &&
-          deletedGlobal[g2] === 1 &&
-          deletedGlobal[g3] === 1;
-        if (allHidden) continue;
+        if (hidden[q]) continue;
         const idxBase = q * 24;
         for (let k = 0; k < 24; k++) {
           kept.push(indices[idxBase + k]);
@@ -710,7 +825,12 @@ function buildSelectionMesh(
     geo = buildSkinnedAssetGeometry(obj, binding, support, meta, fallbackAccel);
   }
 
-  const threeMat = createMaterialFromMhPack(ctx, meta.slot, material);
+  const threeMat = createMaterialFromMhPack(
+    ctx,
+    meta.slot,
+    material,
+    !meta.defaultMaterialId || meta.defaultMaterialId === material.id
+  );
   const skinned = new THREE.SkinnedMesh(geo, threeMat);
   skinned.name = `MH_${meta.slot}_${meta.slug}`;
   skinned.castShadow = meta.slot !== 'eyelashes' && meta.slot !== 'eyebrows';

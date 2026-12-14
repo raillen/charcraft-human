@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Mpfb2RigPreset } from '../../../types/character';
 import { FINGERS } from '../../anatomy/fingers';
-import { HumanoidRig } from '../../rigSystem';
+import { HumanoidRig, bindTwistBonesToParents } from '../../rigSystem';
 import {
   Mpfb2BakedBody,
   Mpfb2ResolvedBoneSegment,
@@ -438,6 +438,7 @@ export function placeMpfb2Rig(rig: HumanoidRig, baked: Mpfb2BakedBody): void {
     rig.restPositions.set(bone, bone.position.clone());
   }
 
+  bindTwistBonesToParents(rig, source, sourceRotations);
   const one = new THREE.Vector3(1, 1, 1);
   const bind = new THREE.Matrix4();
   rig.skeleton.bones.forEach((bone, index) => {

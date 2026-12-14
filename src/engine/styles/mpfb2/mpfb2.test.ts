@@ -23,6 +23,7 @@ import {
 import { computeMpfb2MacroStack } from './macroStack';
 import { getBakedMpfb2Body } from './morph';
 import { buildMpfb2SkinWeights } from './skinWeights';
+import { getUvAtlasLut } from './skinTexture';
 import { getMpfb2SubdivisionData } from './subdivision';
 import {
   collectCommonInteractiveTargets,
@@ -283,11 +284,50 @@ test('all 4 MPFB2 rig presets cover 100% of base and subdivided vertices cleanly
     try {
       const bodyMesh = assembly.rig.root.getObjectByName('MPFB2_Body');
       assert.ok(bodyMesh instanceof THREE.SkinnedMesh, `${preset}: missing MPFB2_Body`);
-      const check = validateSkinAttributes(bodyMesh.geometry, assembly.rig.allBones.length);
+      const check = validateSkinAttributes(bodyMesh.geometry, assembly.rig.skeleton.bones.length);
       assert.equal(check.valid, true, `${preset} assembly weights invalid: ${check.reason ?? ''}`);
       assert.ok(assembly.metrics.totalHeight > 1.4 && assembly.metrics.totalHeight < 2.2);
     } finally {
       assembly.dispose();
     }
   }
+});
+
+test('MPFB2 skin atlas carries coherent mottling and joint flush in body space', () => {
+  const lut = getUvAtlasLut();
+  const S = lut.size;
+  let covered = 0, mean = 0, maxAbs = 0, flushPeak = 0;
+  let kneeFlush = 0, headFlush = 0;
+  let neighbourJump = 0, neighbourPairs = 0;
+  for (let i = 0; i < S * S; i++) {
+    if (!lut.mask[i]) continue;
+    covered++;
+    const m = lut.mottle[i];
+    assert.ok(Number.isFinite(m));
+    mean += m;
+    maxAbs = Math.max(maxAbs, Math.abs(m));
+    const f = lut.flush[i];
+    assert.ok(f >= 0 && f <= 1);
+    flushPeak = Math.max(flushPeak, f);
+    const y = lut.coords[i * 3 + 1];
+    if (y > 0.24 && y < 0.32) kneeFlush = Math.max(kneeFlush, f);
+    if (y > 0.88) headFlush = Math.max(headFlush, f);
+    // Mottling must be smooth texel-to-texel inside an island (no speckle).
+    const right = i + 1;
+    if ((i % S) < S - 1 && lut.mask[right]) {
+      const dy = Math.abs(lut.coords[right * 3 + 1] - y);
+      if (dy < 0.004) {
+        neighbourJump += Math.abs(lut.mottle[right] - m);
+        neighbourPairs++;
+      }
+    }
+  }
+  assert.ok(covered > S * S * 0.3, `atlas coverage ${covered}`);
+  mean /= covered;
+  assert.ok(Math.abs(mean) < 0.2, `mottle mean ${mean}`);
+  assert.ok(maxAbs > 0.05 && maxAbs < 1.2, `mottle range ${maxAbs}`);
+  assert.ok(neighbourJump / Math.max(1, neighbourPairs) < 0.05, 'mottle is not smooth');
+  assert.ok(flushPeak > 0.5, `flush peak ${flushPeak}`);
+  assert.ok(kneeFlush > 0.3, `knee flush ${kneeFlush}`);
+  assert.equal(headFlush, 0, 'face must not receive joint flush');
 });

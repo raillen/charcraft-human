@@ -58,7 +58,7 @@ export interface StudioTestHarness {
   loadSeed(seed: string, camera?: CameraPresetId): ReturnType<StudioTestHarness['loadConfig']>;
   loadPreset(presetId: string, camera?: CameraPresetId): ReturnType<StudioTestHarness['loadConfig']>;
   setView(camera: CameraPresetId): CameraPresetId;
-  focus(part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL', distance?: number): void;
+  focus(part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL', distance?: number, fromBack?: boolean): void;
   setShader(
     shaderId: ShaderId,
     shaderOverrides?: Partial<CharacterConfig['shader']>,
@@ -181,8 +181,8 @@ export function createStudioTestHarness(context: HarnessContext): StudioTestHarn
       context.getEngine()?.setCameraPresetImmediate(camera);
       return camera;
     },
-    focus: (part, distance) => {
-      context.getEngine()?.focusOn(part, distance);
+    focus: (part, distance, fromBack) => {
+      context.getEngine()?.focusOn(part, distance, fromBack);
     },
     setShader: (shaderId, shaderOverrides = {}, materialOverrides = {}) => {
       const live = getLiveConfig();

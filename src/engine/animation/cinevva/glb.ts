@@ -26,6 +26,9 @@ export interface BoneTrack {
   times: Float32Array;
   rotations?: Float32Array; // 4 per key (x,y,z,w)
   translations?: Float32Array; // 3 per key
+  /** Key times of each channel; glTF lets rotation and translation use different inputs. */
+  rotationTimes?: Float32Array;
+  translationTimes?: Float32Array;
   interpolation: string;
 }
 
@@ -213,11 +216,25 @@ export function parseGlbPack(file: string, data: ArrayBuffer): ParsedPack {
       const sampler = anim.samplers[channel.sampler];
       if (!sampler) continue;
       const times = readAccessor(accessors, bufferViews, bin, sampler.input);
-      const values = readAccessor(accessors, bufferViews, bin, sampler.output);
-      const existing = tracks.get(nodeName) ?? { times, interpolation: sampler.interpolation ?? 'LINEAR' } as BoneTrack;
-      if (channel.target.path === 'rotation') existing.rotations = values;
-      else if (channel.target.path === 'translation') existing.translations = values;
-      else continue;
+      const interpolation = sampler.interpolation ?? 'LINEAR';
+      let values = readAccessor(accessors, bufferViews, bin, sampler.output);
+      const width = channel.target.path === 'rotation' ? 4 : 3;
+      if (interpolation === 'CUBICSPLINE') {
+        // [inTangent, value, outTangent] per key: keep the values, sample linearly.
+        const keyed = new Float32Array(times.length * width);
+        for (let k = 0; k < times.length; k++) {
+          keyed.set(values.subarray((k * 3 + 1) * width, (k * 3 + 2) * width), k * width);
+        }
+        values = keyed;
+      }
+      const existing = tracks.get(nodeName) ?? ({ times, interpolation: interpolation === 'STEP' ? 'STEP' : 'LINEAR' } as BoneTrack);
+      if (channel.target.path === 'rotation') {
+        existing.rotations = values;
+        existing.rotationTimes = times;
+      } else if (channel.target.path === 'translation') {
+        existing.translations = values;
+        existing.translationTimes = times;
+      } else continue;
       tracks.set(nodeName, existing);
     }
     clips.set(name, { name, duration, tracks });
@@ -266,8 +283,10 @@ export function sampleSourceClip(
     let quat = bone.restQuaternion;
     const track = clip.tracks.get(bone.name);
     if (track) {
-      if (track.rotations && track.times.length > 0) {
-        const [a, b, f] = sampleTrackTimes(track.times, time);
+      const rotationTimes = track.rotationTimes ?? track.times;
+      const translationTimes = track.translationTimes ?? track.times;
+      if (track.rotations && rotationTimes.length > 0) {
+        const [a, b, f] = sampleTrackTimes(rotationTimes, time);
         tmpQa.set(
           track.rotations[a * 4], track.rotations[a * 4 + 1],
           track.rotations[a * 4 + 2], track.rotations[a * 4 + 3],
@@ -282,8 +301,8 @@ export function sampleSourceClip(
           quat = tmpQa.clone();
         }
       }
-      if (track.translations && track.times.length > 0) {
-        const [a, b, f] = sampleTrackTimes(track.times, time);
+      if (track.translations && translationTimes.length > 0) {
+        const [a, b, f] = sampleTrackTimes(translationTimes, time);
         if (b !== a && track.interpolation !== 'STEP') {
           tmpV.set(
             track.translations[a * 3] + (track.translations[b * 3] - track.translations[a * 3]) * f,

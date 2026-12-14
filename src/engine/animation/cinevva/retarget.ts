@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HumanoidRig, BodyMetrics } from '../../rigSystem';
+import { updateRigTwist } from '../../rigTwist';
 import { getCinevvaClipInfo } from './catalog';
 import { sampleSourceClip, wrapClipTime, type ParsedClip, type ParsedPack, type SourceSkeleton } from './glb';
 import { getLoadedCinevvaClip, type LoadedCinevvaClip } from './loader';
@@ -371,7 +372,16 @@ export function evaluateLoadedCinevvaClipOnRig(
   );
 
   rig.root.updateMatrixWorld(true);
-  if (info.grounded) {
+  if (info.kind === 'pose') {
+    // Static poses carry no reliable root height (many float or sink once the
+    // pelvis delta is rescaled): rest the lowest contact point on the floor,
+    // moving the body down as well as up.
+    const shift = poseFloorShift(rig, ctx.restAnkleY);
+    if (Math.abs(shift) > 1e-5) {
+      rig.hips.position.y += shift;
+      rig.root.updateMatrixWorld(true);
+    }
+  } else if (info.grounded) {
     const minAnkleY = Math.min(rig.footL.getWorldPosition(new THREE.Vector3()).y, rig.footR.getWorldPosition(new THREE.Vector3()).y);
     const lift = THREE.MathUtils.clamp(ctx.restAnkleY - minAnkleY, 0, 0.25);
     if (lift > 1e-5) {
@@ -379,6 +389,32 @@ export function evaluateLoadedCinevvaClipOnRig(
       rig.root.updateMatrixWorld(true);
     }
   }
+}
+
+/**
+ * Vertical shift that puts a static pose's lowest contact on the floor. Each
+ * contact joint carries the height it sits at when touching the ground (ankle
+ * at its rest height, a kneeling knee, a seated pelvis, a planted hand).
+ */
+export function poseFloorShift(rig: HumanoidRig, restAnkleY: number): number {
+  const rootY = rig.root.getWorldPosition(new THREE.Vector3()).y;
+  const contacts: Array<[THREE.Bone, number]> = [
+    [rig.footL, restAnkleY],
+    [rig.footR, restAnkleY],
+    [rig.shinL, restAnkleY * 0.55],
+    [rig.shinR, restAnkleY * 0.55],
+    [rig.hips, restAnkleY * 1.3],
+    [rig.handL, restAnkleY * 0.35],
+    [rig.handR, restAnkleY * 0.35],
+    [rig.head, restAnkleY * 1.1],
+  ];
+  const p = new THREE.Vector3();
+  let shift = Infinity;
+  for (const [bone, contactY] of contacts) {
+    const y = bone.getWorldPosition(p).y - rootY;
+    shift = Math.min(shift, y - contactY);
+  }
+  return Number.isFinite(shift) ? THREE.MathUtils.clamp(-shift, -0.6, 0.6) : 0;
 }
 
 /**
@@ -414,21 +450,24 @@ export function createRetargetedExportClip(
   const rootMotion: 'in-place' | 'full' = options.rootMotion ?? (info.rootMotion ? 'full' : 'in-place');
   const steps = Math.min(600, Math.max(2, Math.round(duration * fps)));
 
-  const savedPos = rig.allBones.map((b) => b.position.clone());
-  const savedQuat = rig.allBones.map((b) => b.quaternion.clone());
+  // Export roll helpers too, so engines that play the clip keep the twist spread.
+  const animated = rig.skeleton.bones;
+  const savedPos = animated.map((b) => b.position.clone());
+  const savedQuat = animated.map((b) => b.quaternion.clone());
 
   const times: number[] = [];
   const hipsValues: number[] = [];
   const trackValues = new Map<THREE.Bone, number[]>();
-  rig.allBones.forEach((b) => trackValues.set(b, []));
+  animated.forEach((b) => trackValues.set(b, []));
 
   try {
     for (let i = 0; i <= steps; i++) {
       const t = (i / steps) * duration;
       times.push(t);
       evaluateLoadedCinevvaClipOnRig(rig, metrics, loaded, t, { rootMotion, loop: options.loop ?? false });
+      updateRigTwist(rig, false);
       hipsValues.push(rig.hips.position.x, rig.hips.position.y, rig.hips.position.z);
-      for (const bone of rig.allBones) {
+      for (const bone of animated) {
         const values = trackValues.get(bone)!;
         const q = bone.quaternion;
         const prev = values.length - 4;
@@ -440,7 +479,7 @@ export function createRetargetedExportClip(
       }
     }
   } finally {
-    rig.allBones.forEach((bone, i) => {
+    animated.forEach((bone, i) => {
       bone.position.copy(savedPos[i]);
       bone.quaternion.copy(savedQuat[i]);
     });
@@ -450,7 +489,7 @@ export function createRetargetedExportClip(
   const tracks: THREE.KeyframeTrack[] = [
     new THREE.VectorKeyframeTrack(`${rig.hips.name}.position`, times, hipsValues),
   ];
-  for (const bone of rig.allBones) {
+  for (const bone of animated) {
     tracks.push(new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, trackValues.get(bone)!));
   }
   return new THREE.AnimationClip(info.label || info.source, duration, tracks);

@@ -318,6 +318,10 @@ async function loadTextureAsync(texPath: string, srgb: boolean): Promise<boolean
       tex.flipY = true;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
+      // Cloth prints and weaves shimmer/smear at grazing angles while the body
+      // animates without anisotropic filtering (three's default is 1). The
+      // renderer clamps this to the GPU's maximum.
+      tex.anisotropy = 8;
       tex.needsUpdate = true;
       textureCache.set(texPath, tex);
       trimTextureCache();

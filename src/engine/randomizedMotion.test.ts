@@ -65,7 +65,7 @@ test('randomized MPFB2 assembly builds finite skinned body and hair across seeds
       assert.ok(mpfb2Body instanceof THREE.SkinnedMesh, `${seed}: missing MPFB2_Body`);
       assembly.rig.root.traverse((object) => {
         if (!(object instanceof THREE.SkinnedMesh)) return;
-        const result = validateSkinAttributes(object.geometry, assembly.rig.allBones.length);
+        const result = validateSkinAttributes(object.geometry, assembly.rig.skeleton.bones.length);
         assert.equal(result.valid, true, `${seed}: ${object.name}: ${result.reason ?? ''}`);
       });
     } finally {
@@ -130,7 +130,7 @@ test('randomized garment and accessory builders stay coherent and skin-weighted'
       assertFinite(rig.root, seed);
       rig.root.traverse((object) => {
         if (!(object instanceof THREE.SkinnedMesh)) return;
-        const result = validateSkinAttributes(object.geometry, rig.allBones.length);
+        const result = validateSkinAttributes(object.geometry, rig.skeleton.bones.length);
         assert.equal(result.valid, true, `${seed}: ${object.name}: ${result.reason ?? ''}`);
       });
 
