@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Minimal dependency-free GLB animation reader for the stripped Cinevva packs.
+ * Minimal dependency-free GLB animation reader (stripped Cinevva packs and
+ * Mixamo-rigged glTF).
  * Parses node TRS hierarchy + animation samplers (LINEAR/STEP) and samples
  * world-space bone transforms. Works identically in browser and Node tests.
  */
@@ -20,6 +21,11 @@ export interface SourceSkeleton {
   /** World transforms at node rest pose (no animation applied). */
   restWorldPositions: THREE.Vector3[];
   restWorldQuaternions: THREE.Quaternion[];
+  /**
+   * Accumulated rest scale per bone (scale channels are ignored). Mixamo/FBX
+   * exports keep bones in centimetres under a 0.01-scaled armature node.
+   */
+  restWorldScales: THREE.Vector3[];
 }
 
 export interface BoneTrack {
@@ -242,7 +248,7 @@ export function parseGlbPack(file: string, data: ArrayBuffer): ParsedPack {
 
   return {
     file,
-    skeleton: { bones, indexByName, restWorldPositions, restWorldQuaternions },
+    skeleton: { bones, indexByName, restWorldPositions, restWorldQuaternions, restWorldScales },
     clips,
   };
 }
@@ -320,8 +326,10 @@ export function sampleSourceClip(
       outPositions[i].copy(pos);
       outQuaternions[i].copy(quat);
     } else {
-      // Source rest scales are all 1 in these packs; translations are unscaled.
-      outPositions[i].copy(pos).applyQuaternion(outQuaternions[parent]).add(outPositions[parent]);
+      // Child translations live in the parent's scaled space (cm under a
+      // 0.01 armature for Mixamo); UAL packs have unit scale throughout.
+      outPositions[i].copy(pos).multiply(skeleton.restWorldScales[parent])
+        .applyQuaternion(outQuaternions[parent]).add(outPositions[parent]);
       outQuaternions[i].copy(outQuaternions[parent]).multiply(quat);
     }
   }

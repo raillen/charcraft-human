@@ -15,9 +15,14 @@ import {
   evaluateCinevvaClipOnRig,
   getCinevvaCatalog,
   getLoadedCinevvaClip,
+  getCinevvaClipInfo,
+  getRetargetContext,
   listCinevvaClips,
   loadAllCinevvaFromDiskSync,
+  loadMixamoSamplesFromDiskSync,
+  MIXAMO_SAMPLE_CLIPS,
 } from './index';
+import { sampleSourceClip } from './glb';
 import { poseFloorShift } from './retarget';
 import { computeClipThumbnail, THUMB_GRID, THUMB_JOINTS, type ThumbnailFile } from './thumbnails';
 
@@ -305,4 +310,56 @@ test('baked clip thumbnails cover the catalog and stay inside the card grid', ()
   const frame = computeClipThumbnail(loaded.pack.skeleton, loaded.clip, 1).frames[0];
   const y = (name: (typeof THUMB_JOINTS)[number]) => frame[THUMB_JOINTS.indexOf(name) * 3 + 1];
   assert.ok(y('Head') < y('pelvis') && y('pelvis') < y('foot_l'), 'idle thumbnail is upright');
+});
+
+// Mixamo test clips: optional local cache (npx tsx tools/fetch_mixamo_samples.ts).
+const mixamoLoaded = loadMixamoSamplesFromDiskSync();
+const mixamoSkip = mixamoLoaded.length === 0 ? 'Mixamo cache absent (run tools/fetch_mixamo_samples.ts)' : false;
+
+test('mixamo samples resolve by id without being part of the Cinevva catalog', () => {
+  assert.equal(getCinevvaCatalog().filter((c) => c.pack.startsWith('mixamo/')).length, 0);
+  for (const info of MIXAMO_SAMPLE_CLIPS) {
+    assert.equal(getCinevvaClipInfo(info.id), info, `${info.id} resolves`);
+  }
+});
+
+test('mixamo rigs retarget exactly: bone directions match the facing-corrected source', { skip: mixamoSkip }, () => {
+  assert.equal(mixamoLoaded.length, MIXAMO_SAMPLE_CLIPS.length, 'every sample maps to a pack animation');
+  const { rig, metrics } = makePlacedRig('mpfb2');
+  const restAnkleY = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+  const byName = (name: string) => rig.allBones.find((b) => b.name === name)!;
+  const pairs: Array<[string, string, string, string]> = [
+    ['Hips', 'Spine', 'Hips', 'Spine'], ['Chest', 'Neck', 'Spine2', 'Neck'], ['Neck', 'Head', 'Neck', 'Head'],
+    ['Thigh_L', 'Shin_L', 'LeftUpLeg', 'LeftLeg'], ['Shin_L', 'Foot_L', 'LeftLeg', 'LeftFoot'],
+    ['Thigh_R', 'Shin_R', 'RightUpLeg', 'RightLeg'], ['Shin_R', 'Foot_R', 'RightLeg', 'RightFoot'],
+    ['UpperArm_L', 'Forearm_L', 'LeftArm', 'LeftForeArm'], ['Forearm_L', 'Hand_L', 'LeftForeArm', 'LeftHand'],
+    ['UpperArm_R', 'Forearm_R', 'RightArm', 'RightForeArm'], ['Forearm_R', 'Hand_R', 'RightForeArm', 'RightHand'],
+  ];
+  for (const { info, clip, pack } of mixamoLoaded) {
+    const sk = pack.skeleton;
+    const ctx = getRetargetContext(rig, metrics, pack);
+    assert.ok(ctx.entries.length >= 45, `${info.id}: body + finger bones mapped (${ctx.entries.length})`);
+    const idx = (n: string) => sk.bones.findIndex((b) => b.name.replace(/^.*:/, '').replace(/^mixamorig\d*/, '') === n);
+    const pos = sk.bones.map(() => new THREE.Vector3());
+    const quat = sk.bones.map(() => new THREE.Quaternion());
+    for (const f of [0.15, 0.6]) {
+      const t = f * info.duration;
+      evaluateCinevvaClipOnRig(rig, metrics, info.id, t);
+      rig.root.updateMatrixWorld(true);
+      assertFiniteRig(rig, info.id);
+      sampleSourceClip(sk, clip, t, pos, quat);
+      for (const [a, b, sa, sb] of pairs) {
+        const target = segmentDir(byName(a), byName(b));
+        const source = pos[idx(sb)].clone().sub(pos[idx(sa)]).applyQuaternion(ctx.facing).normalize();
+        assert.ok(target.dot(source) > 0.999, `${info.id} ${a}->${b}: dot ${target.dot(source).toFixed(4)}`);
+      }
+      // Canonical convention after facing correction: left hip on +X, head up.
+      assert.ok(worldPos(rig.thighL).x > worldPos(rig.thighR).x, `${info.id}: left thigh on +X`);
+      assert.ok(worldPos(rig.head).y > worldPos(rig.hips).y, `${info.id}: upright`);
+      if (info.grounded) {
+        const low = Math.min(worldPos(rig.footL).y, worldPos(rig.footR).y);
+        assert.ok(low >= restAnkleY - 0.06 && low <= restAnkleY + 0.2, `${info.id}: lowest ankle ${low.toFixed(3)} near rest ${restAnkleY.toFixed(3)}`);
+      }
+    }
+  }
 });

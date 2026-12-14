@@ -181,6 +181,7 @@ export function parseMakeHumanBvhToPack(id: string, rawText: string): ParsedPack
     indexByName,
     restWorldPositions,
     restWorldQuaternions,
+    restWorldScales: bones.map(() => new THREE.Vector3(1, 1, 1)),
   };
 
   // 4. Build ParsedClip tracks

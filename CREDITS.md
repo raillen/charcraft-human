@@ -4,6 +4,10 @@ This project integrates assets from the official **MakeHuman Community Asset Pac
 (`https://static.makehumancommunity.org/assets/assetpacks.html`), alongside **MPFB2** CC0 base assets
 and **Cinevva** CC0 skeletal animations.
 
+The optional **Mixamo** test clips (Xbot, Soldier, Michelle from the three.js examples) are not
+included in this repository: they are fetched at runtime from `github.com/mrdoob/three.js` (tag r170)
+and stay subject to Adobe Mixamo's terms.
+
 ## Summary
 - **Total Packs Ingested:** 65 (38 CC0, 27 CC-BY 4.0)
 - **Meshes (`.mhclo`):** 590 ({'dress': 62, 'hat': 62, 'bottom': 47, 'footwear': 70, 'facewear': 2, 'accessory': 43, 'facialhair': 9, 'eyewear': 15, 'gloves': 16, 'suit': 49, 'top': 43, 'underwear': 58, 'eyebrows': 26, 'eyelashes': 9, 'eyes': 2, 'hair': 70, 'teeth': 6, 'tongue': 1})

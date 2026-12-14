@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MagnifyingGlass, Pause, Play, X } from '@phosphor-icons/react';
 import { DEFAULT_CUSTOM_JOINTS } from '../../../core/catalog';
-import { type CinevvaClipGroup } from '../../../engine/animation/cinevva';
+import { isMixamoSamplePack, type CinevvaClipGroup } from '../../../engine/animation/cinevva';
 import { useCinevvaCatalog } from '../../../hooks/useCinevvaCatalog';
 import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
 import { CustomJointOverrides } from '../../../types/character';
@@ -42,6 +42,7 @@ const CINEVVA_GROUPS: Array<{ id: 'all' | CinevvaClipGroup; label: string }> = [
   { id: 'emote', label: 'Emotes' },
   { id: 'zombie', label: 'Zumbi' },
   { id: 'other', label: 'Outros' },
+  { id: 'mixamo', label: 'Mixamo (teste)' },
 ];
 
 const GROUP_LABELS: Record<string, string> = {
@@ -53,6 +54,7 @@ const GROUP_LABELS: Record<string, string> = {
   zombie: 'Zumbi',
   poses: 'Pose',
   other: 'Outros',
+  mixamo: 'Mixamo',
 };
 const groupLabel = (group: string) => GROUP_LABELS[group] ?? group;
 
@@ -234,7 +236,7 @@ export const RigSection: React.FC<RigSectionProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-            {libraryTab === 'pose' ? 'Poses' : 'Animações'} Cinevva CC0 ({cineClips.length})
+            {libraryTab === 'pose' ? 'Poses' : 'Animações'} {libraryTab === 'motion' && cineGroup === 'mixamo' ? 'Mixamo' : 'Cinevva CC0'} ({cineClips.length})
           </span>
           {value.externalClipId && (
             <button
@@ -325,6 +327,7 @@ export const RigSection: React.FC<RigSectionProps> = ({
                   label={clip.label}
                   meta={clip.kind === 'pose' ? 'Pose' : `${groupLabel(clip.group)} · ${clip.duration.toFixed(1)}s`}
                   thumbnail={thumbnails?.clips[clip.id]}
+                  placeholder={isMixamoSamplePack(clip.pack) ? 'Mixamo' : undefined}
                   selected={value.externalClipId === clip.id}
                   onSelect={() => {
                     onPatch({

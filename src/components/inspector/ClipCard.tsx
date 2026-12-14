@@ -58,12 +58,14 @@ interface ClipCardProps {
   label: string;
   meta: string;
   thumbnail: ClipThumbnail | undefined;
+  /** Shown instead of the stick figure when there is no baked thumbnail. */
+  placeholder?: string;
   selected: boolean;
   onSelect: () => void;
 }
 
 /** Library card: still thumbnail, plays its baked frames while hovered. */
-export const ClipCard: React.FC<ClipCardProps> = memo(({ label, meta, thumbnail, selected, onSelect }) => {
+export const ClipCard: React.FC<ClipCardProps> = memo(({ label, meta, thumbnail, placeholder, selected, onSelect }) => {
   const [hover, setHover] = useState(false);
   const [frameIndex, setFrameIndex] = useState(0);
   const frames = thumbnail?.frames ?? [];
@@ -99,7 +101,7 @@ export const ClipCard: React.FC<ClipCardProps> = memo(({ label, meta, thumbnail,
         {frame ? (
           <StickFigure frame={frame} active={selected} />
         ) : (
-          <div className="w-full h-full grid place-items-center text-[9px] text-slate-400">…</div>
+          <div className="w-full h-full grid place-items-center text-[9px] text-slate-400">{placeholder ?? '…'}</div>
         )}
       </div>
       <div className="px-1.5 py-1 min-w-0">

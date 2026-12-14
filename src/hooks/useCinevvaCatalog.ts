@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   getCinevvaCatalog,
+  getMixamoSampleCatalog,
   loadCinevvaCatalogBrowser,
   type CinevvaClipInfo,
 } from '../engine/animation/cinevva';
 
+/**
+ * Cinevva CC0 catalog followed by the Mixamo test clips (group 'mixamo'; their
+ * packs are fetched from the three.js examples only when one is selected).
+ */
 export function useCinevvaCatalog(): {
   clips: readonly CinevvaClipInfo[];
   loading: boolean;
@@ -33,5 +38,6 @@ export function useCinevvaCatalog(): {
     };
   }, [clips.length]);
 
-  return { clips, loading };
+  const merged = useMemo(() => [...clips, ...getMixamoSampleCatalog()], [clips]);
+  return { clips: merged, loading };
 }

@@ -6,12 +6,16 @@
  *           evaluateCinevvaClipOnRig(rig, metrics, id, time);
  *           // or set RigPoseOptions.externalClipId in evaluateRigPose.
  * Node/tests: loadAllCinevvaFromDiskSync(); then evaluate synchronously.
+ *
+ * The retarget also reads Mixamo-named rigs; a few Mixamo test clips
+ * (mixamoSamples.ts) are fetched at runtime from the three.js examples.
  */
 export {
   CINEVVA_DEFAULT_BASE_URL,
   getCinevvaCatalog,
   getCinevvaClipInfo,
   getCinevvaClipInfoBySource,
+  getMixamoSampleCatalog,
   listCinevvaClips,
   loadCinevvaCatalogBrowser,
   registerCinevvaCatalog,
@@ -39,11 +43,13 @@ export {
   loadCinevvaPack,
   loadCinevvaPackFromBuffer,
   loadCinevvaPackSyncFromDisk,
+  loadMixamoSamplesFromDiskSync,
   registerCinevvaPack,
   type LoadedCinevvaClip,
 } from './loader';
 export {
   buildRetargetContext,
+  detectSourceRigProfile,
   createRetargetedExportClip,
   evaluateCinevvaClipOnRig,
   evaluateExternalClipOnRig,
@@ -51,4 +57,13 @@ export {
   getRetargetContext,
   type EvaluateCinevvaOptions,
   type RetargetContext,
+  type SourceRigProfile,
 } from './retarget';
+export {
+  isMixamoSamplePack,
+  MIXAMO_SAMPLE_CACHE_DIR,
+  MIXAMO_SAMPLE_CLIPS,
+  MIXAMO_SAMPLE_FILES,
+  MIXAMO_SAMPLE_REMOTE_BASE,
+  mixamoSampleUrl,
+} from './mixamoSamples';

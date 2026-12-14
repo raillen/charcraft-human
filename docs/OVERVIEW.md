@@ -113,6 +113,14 @@ tools/                       Scripts de ingestão (Python) e bake de miniaturas 
   - Suporta tempos por canal.
   - Suporta CUBICSPLINE: pega o valor do meio de cada tripla de keyframe e trata a interpolação como linear.
 - O retarget usa a direção de cada osso, o que preserva as proporções do personagem em vez de copiar rotações locais.
+- Rigs de origem aceitos, detectados pelos nomes dos ossos:
+  - Unreal/UAL (`pelvis`, `thigh_l`...): Cinevva e poses MakeHuman.
+  - Mixamo (`mixamorig:Hips`, `LeftUpLeg`...), inclusive armatures em centímetros com escala 0.01.
+  - Uma correção de yaw vira a origem para +Z com o lado esquerdo em +X (o Soldier do three.js vem virado 180°).
+- Clipes Mixamo de teste (grupo **Mixamo (teste)**):
+  - 9 clipes dos personagens Xbot, Soldier e Michelle dos exemplos do three.js (tag r170), listados em `mixamoSamples.ts`.
+  - Os termos da Mixamo não permitem redistribuir os arquivos, então eles **não** ficam no repositório. O navegador baixa do GitHub do three.js quando o clipe é escolhido.
+  - Os testes leem um cache local opcional, preenchido por `npx tsx tools/fetch_mixamo_samples.ts` em `.cache/mixamo-samples/` (ignorado pelo git). Sem o cache, o teste Mixamo é pulado.
 - Poses estáticas:
   - Apoiadas no chão por `poseFloorShift`, sobre pés, joelhos, quadril, mãos ou cabeça, conforme a pose.
   - Ficam na aba **Poses**, separadas das **Animações**.

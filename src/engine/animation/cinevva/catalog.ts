@@ -7,10 +7,12 @@
  * durations measured from the GLB packs. License: CC0-1.0.
  */
 
+import { MIXAMO_SAMPLE_CLIPS } from './mixamoSamples';
+
 export type CinevvaClipKind = 'motion' | 'pose';
 export type CinevvaClipGroup =
   | 'locomotion' | 'combat' | 'interaction' | 'traversal'
-  | 'emote' | 'zombie' | 'other' | 'poses';
+  | 'emote' | 'zombie' | 'other' | 'poses' | 'mixamo';
 
 export interface CinevvaClipInfo {
   /** Stable slug id, e.g. 'walk-loop'. */
@@ -39,16 +41,29 @@ export interface CinevvaManifest {
 let catalog: CinevvaClipInfo[] = [];
 let byId = new Map<string, CinevvaClipInfo>();
 let bySource = new Map<string, CinevvaClipInfo>();
+indexClips();
+
+/** Lookups cover the Cinevva catalog plus the Mixamo test samples. */
+function indexClips(): void {
+  const all = [...catalog, ...MIXAMO_SAMPLE_CLIPS];
+  byId = new Map(all.map((c) => [c.id, c]));
+  bySource = new Map(all.map((c) => [`${c.pack}:${c.source}`, c]));
+}
 
 export function registerCinevvaCatalog(manifest: CinevvaManifest): CinevvaClipInfo[] {
   catalog = manifest.clips.map((c) => ({ ...c }));
-  byId = new Map(catalog.map((c) => [c.id, c]));
-  bySource = new Map(catalog.map((c) => [`${c.pack}:${c.source}`, c]));
+  indexClips();
   return catalog;
 }
 
+/** The Cinevva CC0 catalog (manifest.json); excludes the Mixamo samples. */
 export function getCinevvaCatalog(): readonly CinevvaClipInfo[] {
   return catalog;
+}
+
+/** Mixamo test clips (fetched from the three.js examples, not bundled). */
+export function getMixamoSampleCatalog(): readonly CinevvaClipInfo[] {
+  return MIXAMO_SAMPLE_CLIPS;
 }
 
 export function getCinevvaClipInfo(id: string): CinevvaClipInfo | undefined {

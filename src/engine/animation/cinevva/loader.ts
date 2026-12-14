@@ -6,6 +6,14 @@ import {
   registerCinevvaCatalog,
 } from './catalog';
 import type { CinevvaClipInfo, CinevvaManifest } from './catalog';
+import {
+  isMixamoSamplePack,
+  MIXAMO_SAMPLE_CACHE_DIR,
+  MIXAMO_SAMPLE_CLIPS,
+  MIXAMO_SAMPLE_FILES,
+  MIXAMO_PACK_PREFIX,
+  mixamoSampleUrl,
+} from './mixamoSamples';
 
 /**
  * Loaded-pack registry. Browser loads packs lazily over fetch; Node tests use
@@ -50,7 +58,8 @@ export async function loadCinevvaPack(file: string, baseUrl = CINEVVA_DEFAULT_BA
   const pending = loadingPacks.get(file);
   if (pending) return pending;
   const promise = (async () => {
-    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/${file}`);
+    const url = isMixamoSamplePack(file) ? mixamoSampleUrl(file) : `${baseUrl.replace(/\/+$/, '')}/${file}`;
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`cinevva pack ${file} HTTP ${res.status}`);
     return loadCinevvaPackFromBuffer(file, await res.arrayBuffer());
   })();
@@ -77,6 +86,7 @@ export async function loadCinevvaClip(id: string, baseUrl = CINEVVA_DEFAULT_BASE
 
 interface NodeFsLike {
   readFileSync(path: string): Buffer;
+  existsSync(path: string): boolean;
 }
 
 function nodeFs(): NodeFsLike {
@@ -109,6 +119,28 @@ export function loadAllCinevvaFromDiskSync(dir = 'public/assets/animations'): Lo
       const info = getCinevvaClipInfoBySource(pack.file, clip.name);
       if (info) out.push({ info, clip, pack });
     }
+  }
+  return out;
+}
+
+/**
+ * Loads the Mixamo sample packs from the local cache (tools/fetch_mixamo_samples.ts).
+ * Returns [] when the cache is absent, so tests can skip instead of failing.
+ */
+export function loadMixamoSamplesFromDiskSync(dir = MIXAMO_SAMPLE_CACHE_DIR): LoadedCinevvaClip[] {
+  const fs = nodeFs();
+  const root = dir.replace(/\/+$/, '');
+  if (!MIXAMO_SAMPLE_FILES.every((f) => fs.existsSync(`${root}/${f}`))) return [];
+  for (const f of MIXAMO_SAMPLE_FILES) {
+    if (loadedPacks.has(`${MIXAMO_PACK_PREFIX}${f}`)) continue;
+    const buf = fs.readFileSync(`${root}/${f}`);
+    const copy = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    loadCinevvaPackFromBuffer(`${MIXAMO_PACK_PREFIX}${f}`, copy);
+  }
+  const out: LoadedCinevvaClip[] = [];
+  for (const info of MIXAMO_SAMPLE_CLIPS) {
+    const loaded = getLoadedCinevvaClip(info.id);
+    if (loaded) out.push(loaded);
   }
   return out;
 }
