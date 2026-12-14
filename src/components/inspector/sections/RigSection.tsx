@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MagnifyingGlass, Pause, Play, X } from '@phosphor-icons/react';
 import { DEFAULT_CUSTOM_JOINTS } from '../../../core/catalog';
-import { type CinevvaClipGroup } from '../../../engine/animation/cinevva';
+import {
+  isBandaiPack,
+  isCmuPack,
+  isMixamoSamplePack,
+  type CinevvaClipGroup,
+} from '../../../engine/animation/cinevva';
 import { useCinevvaCatalog } from '../../../hooks/useCinevvaCatalog';
 import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
 import { CustomJointOverrides } from '../../../types/character';
@@ -42,6 +47,9 @@ const CINEVVA_GROUPS: Array<{ id: 'all' | CinevvaClipGroup; label: string }> = [
   { id: 'emote', label: 'Emotes' },
   { id: 'zombie', label: 'Zumbi' },
   { id: 'other', label: 'Outros' },
+  { id: 'mixamo', label: 'Mixamo (teste)' },
+  { id: 'cmu', label: 'CMU (mocap)' },
+  { id: 'bandai', label: 'Bandai Namco (teste)' },
 ];
 
 const GROUP_LABELS: Record<string, string> = {
@@ -53,7 +61,25 @@ const GROUP_LABELS: Record<string, string> = {
   zombie: 'Zumbi',
   poses: 'Pose',
   other: 'Outros',
+  mixamo: 'Mixamo',
+  cmu: 'CMU',
+  bandai: 'Bandai',
 };
+
+/** Header name of the library a group belongs to. */
+const LIBRARY_LABELS: Record<string, string> = {
+  mixamo: 'Mixamo',
+  cmu: 'CMU Mocap',
+  bandai: 'Bandai Namco (CC BY-NC)',
+};
+
+/** Card placeholder for clips without a pre-rendered thumbnail. */
+function clipPlaceholder(pack: string): string | undefined {
+  if (isMixamoSamplePack(pack)) return 'Mixamo';
+  if (isCmuPack(pack)) return 'CMU';
+  if (isBandaiPack(pack)) return 'Bandai';
+  return undefined;
+}
 const groupLabel = (group: string) => GROUP_LABELS[group] ?? group;
 
 /** Cards rendered per page; the grid grows with "Mostrar mais". */
@@ -234,7 +260,7 @@ export const RigSection: React.FC<RigSectionProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-            {libraryTab === 'pose' ? 'Poses' : 'Animações'} Cinevva CC0 ({cineClips.length})
+            {libraryTab === 'pose' ? 'Poses' : 'Animações'} {(libraryTab === 'motion' && LIBRARY_LABELS[cineGroup]) || 'Cinevva CC0'} ({cineClips.length})
           </span>
           {value.externalClipId && (
             <button
@@ -325,6 +351,7 @@ export const RigSection: React.FC<RigSectionProps> = ({
                   label={clip.label}
                   meta={clip.kind === 'pose' ? 'Pose' : `${groupLabel(clip.group)} · ${clip.duration.toFixed(1)}s`}
                   thumbnail={thumbnails?.clips[clip.id]}
+                  placeholder={clipPlaceholder(clip.pack)}
                   selected={value.externalClipId === clip.id}
                   onSelect={() => {
                     onPatch({

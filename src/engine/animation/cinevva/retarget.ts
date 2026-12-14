@@ -25,39 +25,171 @@ import { getLoadedCinevvaClip, type LoadedCinevvaClip } from './loader';
  * canonical children.
  */
 
-const SOURCE_BONE_BY_CANONICAL: Record<string, string> = {
-  Hips: 'pelvis',
-  Spine: 'spine_01',
-  Chest: 'spine_03',
-  Neck: 'neck_01',
-  Head: 'Head',
-  Shoulder_L: 'clavicle_l',
-  UpperArm_L: 'upperarm_l',
-  Forearm_L: 'lowerarm_l',
-  Hand_L: 'hand_l',
-  Shoulder_R: 'clavicle_r',
-  UpperArm_R: 'upperarm_r',
-  Forearm_R: 'lowerarm_r',
-  Hand_R: 'hand_r',
-  Thigh_L: 'thigh_l',
-  Shin_L: 'calf_l',
-  Foot_L: 'foot_l',
-  Thigh_R: 'thigh_r',
-  Shin_R: 'calf_r',
-  Foot_R: 'foot_r',
+/**
+ * Source rig conventions. Each profile names, in the source skeleton, the bone
+ * that drives every canonical bone plus the child that defines its direction.
+ * Names are matched after stripping namespace prefixes ("mixamorig:Hips",
+ * "mixamorig1:Hips" and three.js-sanitised "mixamorigHips" all read "Hips").
+ */
+export interface SourceRigProfile {
+  id: 'ue' | 'mixamo' | 'cmu' | 'bandai';
+  /** Extra bone that must exist for detection (tells look-alike rigs apart). */
+  marker?: string;
+  hips: string;
+  neck: string;
+  leftThigh: string;
+  rightThigh: string;
+  bones: Record<string, string>;
+  children: Record<string, string>;
+  finger: (digit: number, segment: number, side: 'L' | 'R') => string;
+}
+
+const CANONICAL_DIGITS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const;
+const UE_DIGITS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
+
+/** Unreal-style naming: Quaternius UAL packs and MakeHuman pose packs. */
+const UE_PROFILE: SourceRigProfile = {
+  id: 'ue',
+  hips: 'pelvis',
+  neck: 'neck_01',
+  leftThigh: 'thigh_l',
+  rightThigh: 'thigh_r',
+  bones: {
+    Hips: 'pelvis', Spine: 'spine_01', Chest: 'spine_03', Neck: 'neck_01', Head: 'Head',
+    Shoulder_L: 'clavicle_l', UpperArm_L: 'upperarm_l', Forearm_L: 'lowerarm_l', Hand_L: 'hand_l',
+    Shoulder_R: 'clavicle_r', UpperArm_R: 'upperarm_r', Forearm_R: 'lowerarm_r', Hand_R: 'hand_r',
+    Thigh_L: 'thigh_l', Shin_L: 'calf_l', Foot_L: 'foot_l',
+    Thigh_R: 'thigh_r', Shin_R: 'calf_r', Foot_R: 'foot_r',
+  },
+  children: {
+    pelvis: 'spine_01', spine_01: 'spine_02', spine_03: 'neck_01', neck_01: 'Head',
+    clavicle_l: 'upperarm_l', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', hand_l: 'middle_01_l',
+    clavicle_r: 'upperarm_r', upperarm_r: 'lowerarm_r', lowerarm_r: 'hand_r', hand_r: 'middle_01_r',
+    thigh_l: 'calf_l', calf_l: 'foot_l', foot_l: 'ball_l',
+    thigh_r: 'calf_r', calf_r: 'foot_r', foot_r: 'ball_r',
+  },
+  finger: (digit, segment, side) => `${UE_DIGITS[digit]}_0${segment}_${side.toLowerCase()}`,
 };
 
-const SOURCE_DIGITS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
-const CANONICAL_DIGITS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const;
+/** Mixamo naming (Mixamo downloads, three.js example characters). */
+const MIXAMO_PROFILE: SourceRigProfile = {
+  id: 'mixamo',
+  hips: 'Hips',
+  neck: 'Neck',
+  leftThigh: 'LeftUpLeg',
+  rightThigh: 'RightUpLeg',
+  bones: {
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Spine2', Neck: 'Neck', Head: 'Head',
+    Shoulder_L: 'LeftShoulder', UpperArm_L: 'LeftArm', Forearm_L: 'LeftForeArm', Hand_L: 'LeftHand',
+    Shoulder_R: 'RightShoulder', UpperArm_R: 'RightArm', Forearm_R: 'RightForeArm', Hand_R: 'RightHand',
+    Thigh_L: 'LeftUpLeg', Shin_L: 'LeftLeg', Foot_L: 'LeftFoot',
+    Thigh_R: 'RightUpLeg', Shin_R: 'RightLeg', Foot_R: 'RightFoot',
+  },
+  children: {
+    Hips: 'Spine', Spine: 'Spine1', Spine2: 'Neck', Neck: 'Head',
+    LeftShoulder: 'LeftArm', LeftArm: 'LeftForeArm', LeftForeArm: 'LeftHand', LeftHand: 'LeftHandMiddle1',
+    RightShoulder: 'RightArm', RightArm: 'RightForeArm', RightForeArm: 'RightHand', RightHand: 'RightHandMiddle1',
+    LeftUpLeg: 'LeftLeg', LeftLeg: 'LeftFoot', LeftFoot: 'LeftToeBase',
+    RightUpLeg: 'RightLeg', RightLeg: 'RightFoot', RightFoot: 'RightToeBase',
+  },
+  finger: (digit, segment, side) => `${side === 'L' ? 'Left' : 'Right'}Hand${CANONICAL_DIGITS[digit]}${segment}`,
+};
 
-function sourceBoneForCanonical(canonicalName: string): string | undefined {
-  const direct = SOURCE_BONE_BY_CANONICAL[canonicalName];
+/**
+ * CMU motion-capture library (cgspeed BVH conversion). Leg names match Mixamo,
+ * so detection keys on LHipJoint. Zero-length helper joints (LHipJoint,
+ * LowerBack, Neck, LeftShoulder's parent offsets, LeftFingerBase) are skipped
+ * as direction children; their rotation still reaches the world orientation
+ * of the joints below them. The library has no finger joints.
+ */
+const CMU_PROFILE: SourceRigProfile = {
+  id: 'cmu',
+  marker: 'LHipJoint',
+  hips: 'Hips',
+  neck: 'Neck1',
+  leftThigh: 'LeftUpLeg',
+  rightThigh: 'RightUpLeg',
+  bones: {
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Spine1', Neck: 'Neck1', Head: 'Head',
+    Shoulder_L: 'LeftShoulder', UpperArm_L: 'LeftArm', Forearm_L: 'LeftForeArm', Hand_L: 'LeftHand',
+    Shoulder_R: 'RightShoulder', UpperArm_R: 'RightArm', Forearm_R: 'RightForeArm', Hand_R: 'RightHand',
+    Thigh_L: 'LeftUpLeg', Shin_L: 'LeftLeg', Foot_L: 'LeftFoot',
+    Thigh_R: 'RightUpLeg', Shin_R: 'RightLeg', Foot_R: 'RightFoot',
+  },
+  children: {
+    Hips: 'Spine', Spine: 'Spine1', Spine1: 'Neck1', Neck1: 'Head',
+    LeftShoulder: 'LeftArm', LeftArm: 'LeftForeArm', LeftForeArm: 'LeftHand', LeftHand: 'LeftHandIndex1',
+    RightShoulder: 'RightArm', RightArm: 'RightForeArm', RightForeArm: 'RightHand', RightHand: 'RightHandIndex1',
+    LeftUpLeg: 'LeftLeg', LeftLeg: 'LeftFoot', LeftFoot: 'LeftToeBase',
+    RightUpLeg: 'RightLeg', RightLeg: 'RightFoot', RightFoot: 'RightToeBase',
+  },
+  finger: () => '',
+};
+
+/**
+ * Bandai Namco Research Motion Dataset (BVH). Hands end in a zero-length end
+ * site, so the hand continues the forearm direction. No finger joints.
+ */
+const BANDAI_PROFILE: SourceRigProfile = {
+  id: 'bandai',
+  marker: 'UpperLeg_L',
+  hips: 'Hips',
+  neck: 'Neck',
+  leftThigh: 'UpperLeg_L',
+  rightThigh: 'UpperLeg_R',
+  bones: {
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Chest', Neck: 'Neck', Head: 'Head',
+    Shoulder_L: 'Shoulder_L', UpperArm_L: 'UpperArm_L', Forearm_L: 'LowerArm_L', Hand_L: 'Hand_L',
+    Shoulder_R: 'Shoulder_R', UpperArm_R: 'UpperArm_R', Forearm_R: 'LowerArm_R', Hand_R: 'Hand_R',
+    Thigh_L: 'UpperLeg_L', Shin_L: 'LowerLeg_L', Foot_L: 'Foot_L',
+    Thigh_R: 'UpperLeg_R', Shin_R: 'LowerLeg_R', Foot_R: 'Foot_R',
+  },
+  children: {
+    Hips: 'Spine', Spine: 'Chest', Chest: 'Neck', Neck: 'Head',
+    Shoulder_L: 'UpperArm_L', UpperArm_L: 'LowerArm_L', LowerArm_L: 'Hand_L',
+    Shoulder_R: 'UpperArm_R', UpperArm_R: 'LowerArm_R', LowerArm_R: 'Hand_R',
+    UpperLeg_L: 'LowerLeg_L', LowerLeg_L: 'Foot_L', Foot_L: 'Toes_L',
+    UpperLeg_R: 'LowerLeg_R', LowerLeg_R: 'Foot_R', Foot_R: 'Toes_R',
+  },
+  finger: () => '',
+};
+
+/** Detection order: marker-based profiles first (CMU legs look like Mixamo). */
+const SOURCE_PROFILES: readonly SourceRigProfile[] = [CMU_PROFILE, BANDAI_PROFILE, UE_PROFILE, MIXAMO_PROFILE];
+
+function normalizeBoneName(name: string): string {
+  return name.replace(/^.*:/, '').replace(/^mixamorig\d*/, '');
+}
+
+/** Name → bone index after prefix normalisation (exact names win). */
+function sourceIndexLookup(skeleton: SourceSkeleton): (name: string) => number | undefined {
+  const normalized = new Map<string, number>();
+  skeleton.bones.forEach((bone, i) => {
+    const key = normalizeBoneName(bone.name);
+    if (!normalized.has(key)) normalized.set(key, i);
+  });
+  return (name) => skeleton.indexByName.get(name) ?? normalized.get(name);
+}
+
+export function detectSourceRigProfile(skeleton: SourceSkeleton): SourceRigProfile | null {
+  const find = sourceIndexLookup(skeleton);
+  for (const profile of SOURCE_PROFILES) {
+    if (profile.marker && find(profile.marker) === undefined) continue;
+    if (find(profile.hips) !== undefined && find(profile.leftThigh) !== undefined && find(profile.rightThigh) !== undefined) {
+      return profile;
+    }
+  }
+  return null;
+}
+
+function sourceBoneForCanonical(profile: SourceRigProfile, canonicalName: string): string | undefined {
+  const direct = profile.bones[canonicalName];
   if (direct) return direct;
-  // Finger bones: Thumb_01_L -> thumb_01_l
+  // Finger bones: Thumb_01_L -> thumb_01_l / LeftHandThumb1
   const m = /^(\w+)_0(\d)_([LR])$/.exec(canonicalName);
   if (m) {
-    const digit = SOURCE_DIGITS[CANONICAL_DIGITS.indexOf(m[1] as typeof CANONICAL_DIGITS[number])];
-    if (digit) return `${digit}_0${m[2]}_${m[3].toLowerCase()}`;
+    const digit = CANONICAL_DIGITS.indexOf(m[1] as typeof CANONICAL_DIGITS[number]);
+    if (digit >= 0) return profile.finger(digit, Number(m[2]), m[3] as 'L' | 'R');
   }
   return undefined;
 }
@@ -69,15 +201,6 @@ const CANONICAL_CHILD: Record<string, string> = {
   Shoulder_R: 'UpperArm_R', UpperArm_R: 'Forearm_R', Forearm_R: 'Hand_R', Hand_R: 'Middle_01_R',
   Thigh_L: 'Shin_L', Shin_L: 'Foot_L',
   Thigh_R: 'Shin_R', Shin_R: 'Foot_R',
-};
-
-/** Source primary-child bone for the direction definition. */
-const SOURCE_CHILD: Record<string, string> = {
-  pelvis: 'spine_01', spine_01: 'spine_02', spine_03: 'neck_01', neck_01: 'Head',
-  clavicle_l: 'upperarm_l', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', hand_l: 'middle_01_l',
-  clavicle_r: 'upperarm_r', upperarm_r: 'lowerarm_r', lowerarm_r: 'hand_r', hand_r: 'middle_01_r',
-  thigh_l: 'calf_l', calf_l: 'foot_l', foot_l: 'ball_l',
-  thigh_r: 'calf_r', calf_r: 'foot_r', foot_r: 'ball_r',
 };
 
 type SecondaryRole = 'hinge' | 'forward' | 'projectedForward';
@@ -138,6 +261,10 @@ export interface RetargetContext {
   /** Rest ankle height (min of both feet) used by grounded lift. */
   restAnkleY: number;
   signature: string;
+  /** Yaw applied to the source so it faces +Z with its left side on +X. */
+  facing: THREE.Quaternion;
+  /** Source hips/pelvis bone index (-1 when absent). */
+  sourceHipsIndex: number;
 }
 
 function canonicalRestWorldPositions(rig: HumanoidRig, metrics: BodyMetrics): Map<THREE.Bone, THREE.Vector3> {
@@ -171,12 +298,34 @@ function fingerChildName(canonicalName: string): string | undefined {
   return seg < 3 ? `${m[1]}_0${seg + 1}_${m[3]}` : undefined;
 }
 
-function sourceChildName(sourceName: string): string | undefined {
-  const direct = SOURCE_CHILD[sourceName];
+function sourceChildName(profile: SourceRigProfile, canonicalName: string, sourceName: string): string | undefined {
+  const direct = profile.children[sourceName];
   if (direct) return direct;
-  const m = /^(\w+)_0(\d)_([lr])$/.exec(sourceName);
-  if (m) return `${m[1]}_0${Number(m[2]) + 1}_${m[3]}`;
+  const m = /^(\w+)_0(\d)_([LR])$/.exec(canonicalName);
+  if (m) {
+    const digit = CANONICAL_DIGITS.indexOf(m[1] as typeof CANONICAL_DIGITS[number]);
+    // Mixamo carries a 4th (end) segment, UE packs stop at 03.
+    if (digit >= 0) return profile.finger(digit, Number(m[2]) + 1, m[3] as 'L' | 'R');
+  }
   return undefined;
+}
+
+/**
+ * Yaw that turns the source so it faces +Z with its left side on +X (the
+ * canonical convention). UAL packs already do; Mixamo exports often face -Z.
+ */
+function sourceFacingCorrection(skeleton: SourceSkeleton, profile: SourceRigProfile): THREE.Quaternion {
+  const find = sourceIndexLookup(skeleton);
+  const l = find(profile.leftThigh);
+  const r = find(profile.rightThigh);
+  if (l === undefined || r === undefined) return new THREE.Quaternion();
+  const left = skeleton.restWorldPositions[l].clone().sub(skeleton.restWorldPositions[r]);
+  left.y = 0;
+  if (left.lengthSq() < 1e-10) return new THREE.Quaternion();
+  left.normalize();
+  // Rotation about +Y taking `left` onto +X.
+  const angle = Math.atan2(left.z, left.x);
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle);
 }
 
 export function buildRetargetContext(
@@ -187,11 +336,16 @@ export function buildRetargetContext(
   const restWorld = canonicalRestWorldPositions(rig, metrics);
   const boneByName = new Map(rig.allBones.map((b) => [b.name, b]));
   const entries: RetargetEntry[] = [];
+  const profile = detectSourceRigProfile(skeleton) ?? UE_PROFILE;
+  const find = sourceIndexLookup(skeleton);
+  const facing = sourceFacingCorrection(skeleton, profile);
+  // Source rest pose seen through the facing correction.
+  const srcRestPositions = skeleton.restWorldPositions.map((p) => p.clone().applyQuaternion(facing));
 
   for (const bone of rig.allBones) {
-    const sourceName = sourceBoneForCanonical(bone.name);
+    const sourceName = sourceBoneForCanonical(profile, bone.name);
     if (!sourceName) continue;
-    const sourceIndex = skeleton.indexByName.get(sourceName);
+    const sourceIndex = find(sourceName);
     if (sourceIndex === undefined) continue;
 
     const boneRestWorld = restWorld.get(bone)!;
@@ -216,20 +370,20 @@ export function buildRetargetContext(
     ot.normalize();
 
     // Source rest primary direction in world.
-    const srcRestPos = skeleton.restWorldPositions[sourceIndex];
+    const srcRestPos = srcRestPositions[sourceIndex];
     let ds0: THREE.Vector3;
-    const srcChild = sourceChildName(sourceName);
-    const srcChildIndex = srcChild !== undefined ? skeleton.indexByName.get(srcChild) : undefined;
+    const srcChild = sourceChildName(profile, bone.name, sourceName);
+    const srcChildIndex = srcChild !== undefined ? find(srcChild) : undefined;
+    const neckIdx = find(profile.neck);
     if (srcChildIndex !== undefined) {
-      ds0 = skeleton.restWorldPositions[srcChildIndex].clone().sub(srcRestPos);
-    } else if (sourceName === 'Head') {
-      const neckIdx = skeleton.indexByName.get('neck_01')!;
-      ds0 = srcRestPos.clone().sub(skeleton.restWorldPositions[neckIdx]);
+      ds0 = srcRestPositions[srcChildIndex].clone().sub(srcRestPos);
+    } else if (bone.name === 'Head' && neckIdx !== undefined) {
+      ds0 = srcRestPos.clone().sub(srcRestPositions[neckIdx]);
     } else {
       // Terminal finger segment: continue previous segment direction.
       const srcParent = skeleton.bones[sourceIndex].parentIndex;
       if (srcParent < 0) continue;
-      ds0 = srcRestPos.clone().sub(skeleton.restWorldPositions[srcParent]);
+      ds0 = srcRestPos.clone().sub(srcRestPositions[srcParent]);
     }
     if (ds0.lengthSq() < 1e-10) continue;
     ds0.normalize();
@@ -261,15 +415,15 @@ export function buildRetargetContext(
     }
     const hs0 = orthonormalSecondary(hsPreferred, ds0, WORLD_RIGHT);
 
-    const sourceRestQuat = skeleton.restWorldQuaternions[sourceIndex];
+    const sourceRestQuat = facing.clone().multiply(skeleton.restWorldQuaternions[sourceIndex]);
     const targetRestFrame = restAlignmentFrame(st, ot, hs0, ds0);
     const alignment = sourceRestQuat.clone().invert().multiply(targetRestFrame);
     entries.push({ bone, sourceIndex, alignment });
   }
 
   const hipsRestLocal = rig.restPositions.get(rig.hips)?.clone() ?? new THREE.Vector3(0, metrics.hipY, 0);
-  const pelvisIdx = skeleton.indexByName.get('pelvis');
-  const sourcePelvisRestY = pelvisIdx !== undefined ? skeleton.restWorldPositions[pelvisIdx].y : 1;
+  const pelvisIdx = find(profile.hips);
+  const sourcePelvisRestY = pelvisIdx !== undefined ? srcRestPositions[pelvisIdx].y : 1;
   const footL = restWorld.get(rig.footL);
   const footR = restWorld.get(rig.footR);
   const restAnkleY = Math.min(footL?.y ?? 0, footR?.y ?? 0);
@@ -280,7 +434,10 @@ export function buildRetargetContext(
     (footL?.y ?? 0).toFixed(4),
   ].join('|');
 
-  return { entries, restWorldByBone: restWorld, hipsRestLocal, sourcePelvisRestY, restAnkleY, signature };
+  return {
+    entries, restWorldByBone: restWorld, hipsRestLocal, sourcePelvisRestY, restAnkleY, signature,
+    facing, sourceHipsIndex: pelvisIdx ?? -1,
+  };
 }
 
 // K_B = Qs0^-1 * Ft satisfies Qt_world * ot = Qs_world * os for every t
@@ -348,7 +505,7 @@ export function evaluateLoadedCinevvaClipOnRig(
   // this rig by construction); retarget operates on world orientations.
   const worldByBone = new Map<THREE.Bone, THREE.Quaternion>();
   for (const entry of ctx.entries) {
-    const targetWorld = scratch.quat[entry.sourceIndex].clone().multiply(entry.alignment);
+    const targetWorld = ctx.facing.clone().multiply(scratch.quat[entry.sourceIndex]).multiply(entry.alignment);
     const parent = entry.bone.parent instanceof THREE.Bone ? entry.bone.parent : null;
     const parentWorld = parent ? worldByBone.get(parent) : undefined;
     const local = parentWorld ? parentWorld.clone().invert().multiply(targetWorld) : targetWorld;
@@ -361,14 +518,16 @@ export function evaluateLoadedCinevvaClipOnRig(
   }
 
   // Hips translation: scaled pelvis delta keeps every height grounded.
-  const pelvisIdx = pack.skeleton.indexByName.get('pelvis');
-  const pelvisNow = pelvisIdx !== undefined ? scratch.pos[pelvisIdx] : null;
+  const pelvisIdx = ctx.sourceHipsIndex;
   const ratio = ctx.sourcePelvisRestY > 1e-6 ? ctx.hipsRestLocal.y / ctx.sourcePelvisRestY : 1;
   const fullRoot = (options.rootMotion ?? 'in-place') === 'full';
+  const delta = pelvisIdx >= 0
+    ? scratch.pos[pelvisIdx].clone().sub(pack.skeleton.restWorldPositions[pelvisIdx]).applyQuaternion(ctx.facing).multiplyScalar(ratio)
+    : new THREE.Vector3();
   rig.hips.position.set(
-    ctx.hipsRestLocal.x + (fullRoot && pelvisNow ? (pelvisNow.x - pack.skeleton.restWorldPositions[pelvisIdx!].x) * ratio : 0),
-    ctx.hipsRestLocal.y + (pelvisNow ? (pelvisNow.y - ctx.sourcePelvisRestY) * ratio : 0),
-    ctx.hipsRestLocal.z + (fullRoot && pelvisNow ? (pelvisNow.z - pack.skeleton.restWorldPositions[pelvisIdx!].z) * ratio : 0),
+    ctx.hipsRestLocal.x + (fullRoot ? delta.x : 0),
+    ctx.hipsRestLocal.y + delta.y,
+    ctx.hipsRestLocal.z + (fullRoot ? delta.z : 0),
   );
 
   rig.root.updateMatrixWorld(true);
