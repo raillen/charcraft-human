@@ -28,7 +28,7 @@ import { getBakedMpfb2Body } from './morph';
 import { getRigRoleNames, placeMpfb2Rig } from './rigAdapter';
 import { accumulateCanonicalGlobalWeights, buildMpfb2SkinWeights } from './skinWeights';
 import { getMpfb2SubdivisionData } from './subdivision';
-import { createMpfb2SkinTexture } from './skinTexture';
+import { createMpfb2SkinNormalTexture, createMpfb2SkinTexture } from './skinTexture';
 
 function makeAnchor(
   worldPt: [number, number, number],
@@ -173,7 +173,10 @@ function buildBody(ctx: ModuleBuildContext): void {
     {
       color: '#ffffff',
       map: packSkin?.map ?? skinTex,
-      normalMap: packSkin?.normalMap ?? null,
+      // Packs ship their own normal map; procedural skin gets a tiled pore map
+      // so highlights break up instead of sliding over a vinyl-smooth surface.
+      normalMap: packSkin?.normalMap ?? createMpfb2SkinNormalTexture(),
+      normalScale: packSkin?.normalMap ? undefined : 0.14,
       roughness: packSkin?.roughness ?? config.materials.skinRoughness,
       metalness: 0.02,
       isSkin: true,

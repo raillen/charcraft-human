@@ -2,19 +2,144 @@ import * as THREE from 'three';
 import { CharacterConfig } from '../../../types/character';
 import { clamp } from '../../../core/math';
 import { getOrCreateTexture } from '../../textures/textureCache';
-import { getMpfb2BaseMesh, getMpfb2SkinMasks } from './data';
+import {
+  getMpfb2AssetVersion,
+  getMpfb2BaseMesh,
+  getMpfb2FullPositions,
+  getMpfb2SkinMasks,
+  getMpfb2VertexGroups,
+} from './data';
 
 interface UvAtlasLut {
   size: number;
   coords: Float32Array;
   mask: Uint8Array;
+  /** Coherent low/mid-frequency tone variation sampled in 3D body space (≈ −1..1). */
+  mottle: Float32Array;
+  /** Joint flush weight (knees, elbows, knuckles, toes, heels), 0..1. */
+  flush: Float32Array;
 }
 
 const LUT_SIZE = 256;
 let cachedLut: UvAtlasLut | null = null;
+let cachedLutVersion = -1;
 
-function getUvAtlasLut(): UvAtlasLut {
-  if (cachedLut) return cachedLut;
+// ---------------------------------------------------------------------------
+// Coherent noise helpers. Everything here is deterministic so the cache key
+// fully describes the output.
+// ---------------------------------------------------------------------------
+
+function hash3(ix: number, iy: number, iz: number): number {
+  let h = (ix * 374761393 + iy * 668265263 + iz * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967295;
+}
+
+const fade = (t: number) => t * t * (3 - 2 * t);
+
+/** Trilinear value noise in [0,1]. */
+function valueNoise3(x: number, y: number, z: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = fade(x - ix), fy = fade(y - iy), fz = fade(z - iz);
+  const c000 = hash3(ix, iy, iz), c100 = hash3(ix + 1, iy, iz);
+  const c010 = hash3(ix, iy + 1, iz), c110 = hash3(ix + 1, iy + 1, iz);
+  const c001 = hash3(ix, iy, iz + 1), c101 = hash3(ix + 1, iy, iz + 1);
+  const c011 = hash3(ix, iy + 1, iz + 1), c111 = hash3(ix + 1, iy + 1, iz + 1);
+  const x00 = c000 + (c100 - c000) * fx, x10 = c010 + (c110 - c010) * fx;
+  const x01 = c001 + (c101 - c001) * fx, x11 = c011 + (c111 - c011) * fx;
+  const y0 = x00 + (x10 - x00) * fy, y1 = x01 + (x11 - x01) * fy;
+  return y0 + (y1 - y0) * fz;
+}
+
+function fbm3(x: number, y: number, z: number, octaves: number): number {
+  let sum = 0, amp = 0.5, norm = 0, f = 1;
+  for (let o = 0; o < octaves; o++) {
+    sum += valueNoise3(x * f, y * f, z * f) * amp;
+    norm += amp;
+    amp *= 0.5;
+    f *= 2.03;
+  }
+  return sum / norm;
+}
+
+const PORE_TILE = 128;
+let cachedPoreTile: Float32Array | null = null;
+
+/**
+ * Tileable micro-detail height field (pores + fine wrinkles), −1..1. It lives in
+ * texture space because pore scale should follow texel density, and tiling hides
+ * the UV seams that a 3D lookup would otherwise need the full-resolution LUT for.
+ */
+function getPoreTile(): Float32Array {
+  if (cachedPoreTile) return cachedPoreTile;
+  const T = PORE_TILE;
+  const out = new Float32Array(T * T);
+  const tileNoise = (x: number, y: number, period: number, seed: number) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = fade(x - ix), fy = fade(y - iy);
+    const w = (v: number) => ((v % period) + period) % period;
+    const a = hash3(w(ix), w(iy), seed), b = hash3(w(ix + 1), w(iy), seed);
+    const c = hash3(w(ix), w(iy + 1), seed), d = hash3(w(ix + 1), w(iy + 1), seed);
+    const top = a + (b - a) * fx;
+    const bot = c + (d - c) * fx;
+    return top + (bot - top) * fy;
+  };
+  let mean = 0;
+  for (let y = 0; y < T; y++) {
+    for (let x = 0; x < T; x++) {
+      // Pores: sharpened high-frequency cells pulled down (pits), plus a softer
+      // mid layer so the field is not uniform speckle.
+      const fine = tileNoise(x / 2, y / 2, T / 2, 11);
+      const pore = -Math.pow(Math.max(0, 1 - fine * 1.9), 3);
+      const mid = tileNoise(x / 6, y / 6, Math.round(T / 6) || 1, 23) - 0.5;
+      const v = pore * 0.7 + mid * 0.6;
+      out[y * T + x] = v;
+      mean += v;
+    }
+  }
+  mean /= T * T;
+  let maxAbs = 1e-6;
+  for (let i = 0; i < out.length; i++) {
+    out[i] -= mean;
+    maxAbs = Math.max(maxAbs, Math.abs(out[i]));
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= maxAbs;
+  cachedPoreTile = out;
+  return out;
+}
+
+function sampleBilinear(field: Float32Array, size: number, fx: number, fy: number): number {
+  const x = Math.max(0, Math.min(size - 1.001, fx - 0.5));
+  const y = Math.max(0, Math.min(size - 1.001, fy - 0.5));
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const tx = x - ix, ty = y - iy;
+  const i = iy * size + ix;
+  const a = field[i], b = field[i + 1], c = field[i + size], d = field[i + size + 1];
+  return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+}
+
+/** Joint centroids (normalized body space) that receive a subtle flush. */
+const FLUSH_JOINTS: Array<{ groups: string[]; radius: number; weight: number }> = [
+  { groups: ['joint-l-knee', 'joint-r-knee'], radius: 0.028, weight: 1 },
+  { groups: ['joint-l-elbow', 'joint-r-elbow'], radius: 0.022, weight: 0.8 },
+  { groups: ['joint-l-ankle', 'joint-r-ankle'], radius: 0.022, weight: 0.55 },
+  {
+    groups: [1, 2, 3, 4, 5].flatMap((f) => [`joint-l-finger-${f}-2`, `joint-r-finger-${f}-2`]),
+    radius: 0.0075,
+    weight: 0.85,
+  },
+  {
+    groups: [1, 2, 3, 4, 5].flatMap((f) => [`joint-l-toe-${f}-2`, `joint-r-toe-${f}-2`]),
+    radius: 0.008,
+    weight: 0.6,
+  },
+];
+
+/** UV→body-space atlas shared by the skin generators (exported for tests). */
+export function getUvAtlasLut(): UvAtlasLut {
+  const version = getMpfb2AssetVersion();
+  if (cachedLut && cachedLutVersion === version) return cachedLut;
   const base = getMpfb2BaseMesh();
   const S = LUT_SIZE;
   const coords = new Float32Array(S * S * 3);
@@ -110,7 +235,57 @@ function getUvAtlasLut(): UvAtlasLut {
     }
   }
 
-  cachedLut = { size: S, coords, mask };
+  // Joint centroids in the same normalized frame as `coords`.
+  const centers: Array<{ x: number; y: number; z: number; r: number; w: number }> = [];
+  try {
+    const groups = getMpfb2VertexGroups();
+    const full = getMpfb2FullPositions();
+    for (const spec of FLUSH_JOINTS) {
+      for (const name of spec.groups) {
+        const idx = groups[name];
+        if (!idx || idx.length === 0) continue;
+        let gx = 0, gy = 0, gz = 0;
+        for (const vi of idx) {
+          gx += full[vi * 3];
+          gy += full[vi * 3 + 1];
+          gz += full[vi * 3 + 2];
+        }
+        const n = idx.length;
+        centers.push({
+          x: (gx / n - cx) / h,
+          y: (gy / n - minY) / h,
+          z: (gz / n - cz) / h,
+          r: spec.radius,
+          w: spec.weight,
+        });
+      }
+    }
+  } catch {
+    // Vertex groups are optional for the texture; without them there is no flush.
+  }
+
+  const mottle = new Float32Array(S * S);
+  const flush = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) {
+    if (!mask[i]) continue;
+    const x = coords[i * 3], y = coords[i * 3 + 1], z = coords[i * 3 + 2];
+    // Broad blotches (~10 cm) + mid mottling (~2.5 cm), in body space so they
+    // flow continuously across UV islands.
+    const broad = fbm3(x * 9 + 3.1, y * 9 - 1.7, z * 9 + 5.3, 2) - 0.5;
+    const midN = fbm3(x * 38 - 7.2, y * 38 + 2.4, z * 38 - 0.6, 3) - 0.5;
+    mottle[i] = broad * 1.4 + midN * 0.9;
+
+    let f = 0;
+    for (const c of centers) {
+      const dx = x - c.x, dy = y - c.y, dz = z - c.z;
+      const d2 = (dx * dx + dy * dy + dz * dz) / (c.r * c.r);
+      if (d2 < 9) f = Math.max(f, Math.exp(-0.5 * d2) * c.w);
+    }
+    flush[i] = f;
+  }
+
+  cachedLut = { size: S, coords, mask, mottle, flush };
+  cachedLutVersion = version;
   return cachedLut;
 }
 
@@ -118,6 +293,15 @@ function hexToRgb(hex: string): [number, number, number] {
   const c = new THREE.Color(hex);
   return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
 }
+
+/** Half-width (normalized body units, ≈1.7 mm) of the anti-aliased region edges. */
+const EDGE_W = 0.001;
+/** 0 below `at`, 1 above, with a smooth EDGE_W ramp. */
+const edge = (at: number, v: number) => {
+  const t = Math.max(0, Math.min(1, (v - (at - EDGE_W)) / (2 * EDGE_W)));
+  return t * t * (3 - 2 * t);
+};
+const bandCov = (v: number, lo: number, hi: number) => edge(lo, v) * (1 - edge(hi, v));
 
 const gauss = (x: number, center: number, sigma: number) => {
   const d = (x - center) / Math.max(sigma, 1e-5);
@@ -178,6 +362,10 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
     const makeupInt = clamp(face.makeupIntensity, 0, 1);
     const isFem = body.gender === 'feminine';
     const maskSize = masks?.size ?? 0;
+    const poreTile = getPoreTile();
+    const poreMask = PORE_TILE - 1;
+    // Keep pore cells at roughly the same physical size whatever the resolution.
+    const poreScale = size >= 1536 ? 1 : size >= 768 ? 2 : 4;
 
     for (let py = 0; py < size; py++) {
       const v = 1 - (py + 0.5) / size;
@@ -195,9 +383,31 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
         let b = baseB;
 
         if (lut.mask[lutIdx]) {
-          const x = lut.coords[lutIdx * 3];
-          const y = lut.coords[lutIdx * 3 + 1];
-          const z = lut.coords[lutIdx * 3 + 2];
+          // Bilinear body-space coordinates when the 2x2 footprint is inside one
+          // island; nearest LUT texel otherwise. Without this every hard region
+          // test (basewear edges, scars) stair-steps at 256-texel resolution.
+          let x = lut.coords[lutIdx * 3];
+          let y = lut.coords[lutIdx * 3 + 1];
+          let z = lut.coords[lutIdx * 3 + 2];
+          {
+            const fx = Math.max(0, Math.min(L - 1.001, ((px + 0.5) / size) * L - 0.5));
+            const fy = Math.max(0, Math.min(L - 1.001, ((py + 0.5) / size) * L - 0.5));
+            const ix = Math.floor(fx), iy = Math.floor(fy);
+            const i00 = iy * L + ix, i10 = i00 + 1, i01 = i00 + L, i11 = i01 + 1;
+            if (lut.mask[i00] && lut.mask[i10] && lut.mask[i01] && lut.mask[i11]) {
+              const c = lut.coords;
+              const tx = fx - ix, ty = fy - iy;
+              // Reject footprints that straddle a UV seam (body-space jump).
+              const jump = Math.abs(c[i00 * 3 + 1] - c[i11 * 3 + 1]) + Math.abs(c[i10 * 3 + 1] - c[i01 * 3 + 1]) +
+                Math.abs(c[i00 * 3] - c[i11 * 3]) + Math.abs(c[i10 * 3] - c[i01 * 3]);
+              if (jump < 0.03) {
+                const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+                x = c[i00 * 3] * w00 + c[i10 * 3] * w10 + c[i01 * 3] * w01 + c[i11 * 3] * w11;
+                y = c[i00 * 3 + 1] * w00 + c[i10 * 3 + 1] * w10 + c[i01 * 3 + 1] * w01 + c[i11 * 3 + 1] * w11;
+                z = c[i00 * 3 + 2] * w00 + c[i10 * 3 + 2] * w10 + c[i01 * 3 + 2] * w01 + c[i11 * 3 + 2] * w11;
+              }
+            }
+          }
           const absX = Math.abs(x);
 
           const mIdx = maskSize > 0 ? my * maskSize + Math.min(maskSize - 1, Math.floor((px / size) * maskSize)) : 0;
@@ -209,14 +419,25 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
           const earMap = masks ? masks.ears[mIdx] / 255 : 0;
           const aureolaMap = masks ? masks.aureolae[mIdx] / 255 : 0;
 
-          // 1. Subtle skin pore & micro-variation
-          const grain =
-            Math.sin(px * 1.15 + py * 1.45) * Math.cos(px * 1.75 - py * 1.05) * 0.45 +
-            Math.sin(x * 420 + y * 440) * 0.55;
-          const microMul = 1 + grain * 0.015;
-          r *= microMul;
-          g *= microMul;
-          b *= microMul;
+          // 1. Coherent tone variation: body-space mottling (slightly redder in
+          // the darker blotches, like real capillary unevenness) + pore detail.
+          const lfx = ((px + 0.5) / size) * L;
+          const lfy = ((py + 0.5) / size) * L;
+          const mot = sampleBilinear(lut.mottle, L, lfx, lfy);
+          const pore = poreTile[((py * poreScale) & poreMask) * PORE_TILE + ((px * poreScale) & poreMask)];
+          const toneMul = 1 + mot * 0.06 + pore * 0.022;
+          r *= toneMul + Math.max(0, -mot) * 0.025;
+          g *= toneMul;
+          b *= toneMul - Math.max(0, -mot) * 0.01;
+
+          // 1b. Joint flush: knees, elbows, knuckles, ankles and toes are a touch
+          // redder/darker, the cue that makes procedural skin stop reading as vinyl.
+          const flushW = sampleBilinear(lut.flush, L, lfx, lfy) * 0.2;
+          if (flushW > 0.002) {
+            r = r * (1 - flushW) + Math.min(255, baseR * 0.98 + 10) * flushW;
+            g = g * (1 - flushW) + baseG * 0.8 * flushW;
+            b = b * (1 - flushW) + baseB * 0.8 * flushW;
+          }
 
           // 2. SSS subsurface warmth modulated by real MPFB2 sss.png + ear/cheek/nose zones
           const cheekWarmth = gauss(y, 0.903, 0.014) * gauss(absX, 0.022, 0.016) * (z > 0.045 ? 1 : 0);
@@ -388,21 +609,29 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
 
           // 9. Optional athletic / shorts basewear painted cleanly onto torso/pelvis
           if (body.basewear !== 'none') {
-            const inShortsBand = y >= 0.445 && y <= 0.568 && absX < 0.145;
-            const inShortsTrim = inShortsBand && (y > 0.558 || y < 0.453);
-            const inTopBand =
-              body.basewear === 'athletic' &&
-              ((y >= 0.665 && y <= 0.745 && absX < 0.115) ||
-                (y > 0.745 && y <= 0.82 && Math.abs(absX - 0.058) < 0.018));
-            const inTopTrim = body.basewear === 'athletic' && y >= 0.665 && y <= 0.674 && absX < 0.115;
-            if (inShortsTrim || inTopTrim) {
-              r = bwTrimR;
-              g = bwTrimG;
-              b = bwTrimB;
-            } else if (inShortsBand || inTopBand) {
-              r = bwR;
-              g = bwG;
-              b = bwB;
+            // Soft (anti-aliased) region coverage instead of hard thresholds, so
+            // the painted hems read as clean lines rather than texel stairs.
+            const shortsCov = bandCov(y, 0.445, 0.568) * (1 - edge(0.145, absX));
+            let topCov = 0;
+            let topTrimCov = 0;
+            if (body.basewear === 'athletic') {
+              const torsoBand = bandCov(y, 0.665, 0.745) * (1 - edge(0.115, absX));
+              const strap = bandCov(y, 0.745, 0.82) * (1 - edge(0.018, Math.abs(absX - 0.058)));
+              topCov = Math.max(torsoBand, strap);
+              topTrimCov = bandCov(y, 0.665, 0.674) * (1 - edge(0.115, absX));
+            }
+            const shortsTrimCov = shortsCov * Math.max(1 - edge(0.453, y), edge(0.558, y));
+            const fillCov = Math.max(shortsCov, topCov);
+            const trimCov = Math.max(shortsTrimCov, topTrimCov);
+            if (fillCov > 0.001) {
+              r = r * (1 - fillCov) + bwR * fillCov;
+              g = g * (1 - fillCov) + bwG * fillCov;
+              b = b * (1 - fillCov) + bwB * fillCov;
+            }
+            if (trimCov > 0.001) {
+              r = r * (1 - trimCov) + bwTrimR * trimCov;
+              g = g * (1 - trimCov) + bwTrimG * trimCov;
+              b = b * (1 - trimCov) + bwTrimB * trimCov;
             }
           }
         }
@@ -416,4 +645,66 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
 
     ctx.putImageData(img, 0, 0);
   });
+}
+
+const SKIN_NORMAL_TILE = 256;
+/** How many times the pore tile repeats across the 0..1 UV atlas (~12 cm per tile on the body). */
+export const SKIN_NORMAL_REPEAT = 14;
+
+/**
+ * Tileable tangent-space pore/fine-wrinkle normal map. It is used with
+ * `texture.repeat`, so it is tiny (256²), built once, and adds the specular
+ * breakup that keeps procedural skin from reading as smooth vinyl.
+ */
+export function createMpfb2SkinNormalTexture(): THREE.Texture {
+  const T = SKIN_NORMAL_TILE;
+  const tex = getOrCreateTexture('mpfb2skin-normal-v2', T, 'linear', false, (ctx, size) => {
+    const height = new Float32Array(size * size);
+    const period = (p: number) => Math.max(1, Math.round(size / p));
+    const tileNoise = (x: number, y: number, cells: number, seed: number) => {
+      const fx0 = (x / size) * cells, fy0 = (y / size) * cells;
+      const ix = Math.floor(fx0), iy = Math.floor(fy0);
+      const fx = fade(fx0 - ix), fy = fade(fy0 - iy);
+      const w = (v: number) => ((v % cells) + cells) % cells;
+      const a = hash3(w(ix), w(iy), seed), b = hash3(w(ix + 1), w(iy), seed);
+      const c = hash3(w(ix), w(iy + 1), seed), d = hash3(w(ix + 1), w(iy + 1), seed);
+      const top = a + (b - a) * fx;
+      const bot = c + (d - c) * fx;
+      return top + (bot - top) * fy;
+    };
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const fine = tileNoise(x, y, period(1.6), 31);
+        const pore = -Math.pow(Math.max(0, 1 - fine * 1.85), 3);
+        const crease = Math.abs(tileNoise(x, y, period(9), 47) - 0.5) * 2; // ridged fine lines
+        const mid = tileNoise(x, y, period(5), 53) - 0.5;
+        height[y * size + x] = pore * 0.8 + (1 - crease) * -0.18 + mid * 0.35;
+      }
+    }
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const strength = 1.4;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const xl = (x - 1 + size) % size, xr = (x + 1) % size;
+        const yu = (y - 1 + size) % size, yd = (y + 1) % size;
+        const dx = (height[y * size + xr] - height[y * size + xl]) * strength;
+        const dy = (height[yd * size + x] - height[yu * size + x]) * strength;
+        // Canvas rows go top→bottom while UV v goes bottom→top, hence +dy.
+        let nx = -dx, ny = dy, nz = 1;
+        const inv = 1 / Math.hypot(nx, ny, nz);
+        nx *= inv; ny *= inv; nz *= inv;
+        const o = (y * size + x) * 4;
+        data[o] = Math.round((nx * 0.5 + 0.5) * 255);
+        data[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        data[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(SKIN_NORMAL_REPEAT, SKIN_NORMAL_REPEAT);
+  return tex;
 }

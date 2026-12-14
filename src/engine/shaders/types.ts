@@ -29,6 +29,13 @@ export interface MaterialSpec {
   alphaTest?: number;
   alphaToCoverage?: boolean;
   depthWrite?: boolean;
+  /**
+   * Layer rank for stacked surfaces (skin = 0, underwear = 1, clothes 2..4).
+   * Rendered as a depth polygon offset so skinned layers that end up within a
+   * fraction of a millimetre of each other during animation keep a stable
+   * winner instead of z-fighting (flickering stripes on the fabric).
+   */
+  layerOffset?: number;
 }
 
 export interface SceneLightState {

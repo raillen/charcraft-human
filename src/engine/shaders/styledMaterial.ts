@@ -33,6 +33,15 @@ function keepFramebufferAlphaOpaque(mat: THREE.Material): void {
   mat.blendDstAlpha = THREE.OneFactor;
 }
 
+/** Pulls outer clothing layers toward the camera in depth (see MaterialSpec.layerOffset). */
+function applyLayerOffset(mat: THREE.Material, spec: MaterialSpec): void {
+  const layer = spec.layerOffset ?? 0;
+  if (layer <= 0) return;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -layer;
+  mat.polygonOffsetUnits = -layer * 4;
+}
+
 export function createStyledMaterial(
   spec: MaterialSpec,
   shader: ShaderParams,
@@ -106,6 +115,7 @@ export function createStyledMaterial(
       : new THREE.MeshStandardMaterial(commonParams);
 
     keepFramebufferAlphaOpaque(mat);
+    applyLayerOffset(mat, spec);
     mat.userData.spec = spec;
     return mat;
   }
@@ -161,6 +171,7 @@ export function createStyledMaterial(
     wireframe,
   });
 
+  applyLayerOffset(mat, spec);
   mat.userData.spec = spec;
   mat.userData.isCustomShader = true;
   return mat;

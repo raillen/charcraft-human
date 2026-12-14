@@ -407,6 +407,22 @@ export function prepareMhPackGarmentPass(
   return { geometriesById, deletedGlobalVerts };
 }
 
+/**
+ * Depth-layer rank per slot. Skinned garments are fitted a few millimetres off
+ * the body, but under animation the gap can collapse at bends (elbows, hips,
+ * shoulders) and the skin or an inner layer pokes through as flickering
+ * stripes. A small per-layer polygon offset keeps the outer layer winning.
+ */
+const GARMENT_LAYER_RANK: Partial<Record<MhPackSlotId, number>> = {
+  underwear: 1,
+  bottom: 2,
+  footwear: 2,
+  gloves: 2,
+  top: 3,
+  dress: 3,
+  suit: 3,
+};
+
 function createMaterialFromMhPack(
   ctx: ModuleBuildContext,
   slot: MhPackSlotId,
@@ -493,6 +509,7 @@ function createMaterialFromMhPack(
       alphaToCoverage: useAlphaTest && hasAlphaCutout,
       depthWrite: !isTranslucentGlass,
       side: !mat.backfaceCull || isAlphaCutoutSlot || useAlphaTest ? THREE.DoubleSide : THREE.FrontSide,
+      layerOffset: GARMENT_LAYER_RANK[slot] ?? 0,
     },
     config,
     wireframe
