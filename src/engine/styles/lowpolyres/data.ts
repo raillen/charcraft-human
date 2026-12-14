@@ -8,6 +8,8 @@
  * tests inject a raw provider (see setRawProvider) so no node builtin is
  * imported in client code.
  */
+import { resolveAssetBaseUrl } from '../../assetBase';
+
 let fetchedBase: string | null = null;
 let fetchedWeightsRaw: string | null = null;
 let fetchedSkelRaw: string | null = null;
@@ -15,9 +17,7 @@ const fetchedTargets = new Map<string, string>();
 let loadAssetsPromise: Promise<boolean> | null = null;
 
 function resolveLowPolyResBaseUrl(): string {
-  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
-  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
-  return `${normalized}assets/lowpolyres`;
+  return `${resolveAssetBaseUrl()}lowpolyres`;
 }
 
 /** True when browser-fetched texts (or a test provider) are available synchronously. */

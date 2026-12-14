@@ -18,11 +18,10 @@ import type {
   MhPackTargetAsset,
   ParsedObjMesh,
 } from './types';
+import { resolveAssetBaseUrl } from '../assetBase';
 
 function resolveMhPacksBaseUrl(): string {
-  const viteBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
-  const normalized = viteBase && viteBase.endsWith('/') ? viteBase : `${viteBase ?? '/'}`;
-  return `${normalized}assets/mhpacks`;
+  return `${resolveAssetBaseUrl()}mhpacks`;
 }
 
 export function resolveMhPackPublicUrl(relativePath: string): string {

@@ -57,6 +57,14 @@ bun run dev
 
 Abra [http://localhost:3000](http://localhost:3000). O script de desenvolvimento usa a porta 3000 e escuta em todas as interfaces de rede; não exponha o servidor a redes não confiáveis.
 
+### Assets (branch `assets`)
+
+Os assets pesados (MPFB2, mhpacks, LowPolyRes e animações, ~400 MB e ~4.600 arquivos) não ficam no branch de código: ficam no branch `assets` deste repositório. Assim o código cabe no limite de importação do Google AI Studio, que só lê os primeiros 1.000 arquivos de um repositório.
+
+- Sem `public/assets/`, o app carrega os assets da cópia publicada no GitHub Pages. `bun run dev` já funciona assim, sem baixar nada.
+- Para trabalhar offline, rodar os testes ou editar assets, baixe uma cópia local com `bun run assets:fetch`. A pasta `public/assets/` vira um clone do branch `assets`: rode o comando de novo para atualizar, e faça commit e push de dentro dela para publicar mudanças nos assets.
+- `VITE_ASSET_BASE_URL` força outra origem para os assets.
+
 O arquivo [`.env.example`](.env.example) documenta que a geração é totalmente local e não requer chaves de API. Não coloque credenciais em arquivos versionados nem em código entregue ao navegador.
 
 ### Comandos
@@ -64,6 +72,7 @@ O arquivo [`.env.example`](.env.example) documenta que a geração é totalmente
 | Comando | Finalidade |
 | --- | --- |
 | `bun run dev` | Servidor de desenvolvimento |
+| `bun run assets:fetch` | Baixa ou atualiza os assets em `public/assets/` (branch `assets`) |
 | `bun run lint` | Verificação de tipos com TypeScript (`strict`) |
 | `bun run typecheck` | Alias explícito para `tsc --noEmit` |
 | `bun run test` | Testes unitários com o runner Node + tsx |
@@ -109,7 +118,7 @@ No GLB e no glTF com rig e animações, o clipe `Grip` fecha e reabre as duas m�
 
 ```text
 assets/makehuman/                  # Dados base e targets macro da variante LowPolyRes
-public/assets/mpfb2/               # Dados CC0 do MPFB2 carregados sob demanda (sem código GPL)
+public/assets/mpfb2/               # Dados CC0 do MPFB2 carregados sob demanda (branch `assets`; sem código GPL)
 src/
 ├── App.tsx                      # Composição da interface e integração dos hooks
 ├── components/

@@ -21,6 +21,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout assets
+        uses: actions/checkout@v4
+        with:
+          ref: assets
+          path: public/assets
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:

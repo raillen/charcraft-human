@@ -12,7 +12,7 @@ Gerador de personagens 3D no navegador (React 19 + Three.js 0.187 + Vite 8 + Tai
 | --- | --- |
 | Código TS/TSX em `src/` | ~48 mil linhas |
 | Testes (`npm test`, `node:test` via `tsx`) | 31 arquivos, ~150 casos (~10 min completos) |
-| Assets em `public/assets/` | ~385 MB (mhpacks 294 MB, mpfb2 56 MB, animações 26 MB, lowpolyres 7 MB) |
+| Assets em `public/assets/` (branch `assets`) | ~385 MB (mhpacks 294 MB, mpfb2 56 MB, animações 26 MB, lowpolyres 7 MB) |
 | Estilos de geometria | `mpfb2` (padrão) e `lowpolyres` |
 | Pacotes MakeHuman (`mhpacks`) | 65 packs, 590 malhas, 79 skins, 1025 texturas |
 | Clipes Cinevva CC0 | 359 (99 poses estáticas e 260 animações) |
@@ -162,13 +162,14 @@ tools/                       Scripts de ingestão (Python) e bake de miniaturas 
 **Próximos ganhos de performance:**
 - Mover a geração da pele (`createMpfb2SkinTexture`) e o fitting de roupas para um Web Worker com `OffscreenCanvas`.
 - Na primeira carga, gerar a pele a 512² e refinar para a resolução final quando a thread ficar ociosa.
-- Hospedar `public/assets` (~385 MB) em CDN ou Git LFS. Hoje cada deploy do Pages sobe tudo.
+- O deploy do Pages ainda sobe os ~385 MB de assets a cada publicação. Um CDN dedicado evitaria isso.
 
 ---
 
 ## 5. Testes e ferramentas
 
 ```bash
+npm run assets:fetch   # cópia local dos assets (branch `assets`) em public/assets/
 npm run dev            # http://localhost:3000
 npx tsc --noEmit -p .  # typecheck
 npm test               # suíte completa (~10 min)
@@ -176,7 +177,8 @@ npx tsx --test src/engine/animation/cinevva/cinevva.test.ts   # um arquivo
 ```
 
 - **Harness de browser:** `window.__POLYFORGE_TEST__` (`loadSeed`, `loadConfig`, `setView`, `focus`, `setPoseCase`, `randomBatch`…). É usado por scripts Playwright de verificação visual.
-- **CI:** `.github/workflows/ci.yml` roda typecheck e a suíte. `deploy-pages.yml` publica o build no Pages.
+- **CI:** `.github/workflows/ci.yml` roda typecheck e a suíte. `deploy-pages.yml` publica o build no Pages. Os dois fazem checkout do branch `assets` em `public/assets/` antes. Depois de mudar só os assets, rode o deploy manualmente (workflow_dispatch), porque push no branch `assets` não dispara o deploy.
+- **Assets fora do branch de código:** `public/assets/` está no `.gitignore` e vem do branch `assets`. Motivo: o Google AI Studio importa só os primeiros 1.000 arquivos do repositório, em ordem alfabética, e os ~4.600 arquivos de assets cortavam `src/`. Sem a pasta local, `vite.config.ts` aponta o app para a cópia publicada no Pages (`src/engine/assetBase.ts`). Com ela (`npm run assets:fetch`, CI, deploy), o app serve os arquivos locais. Os testes precisam da cópia local.
 
 ---
 
