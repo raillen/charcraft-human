@@ -3,6 +3,8 @@ import type { HumanoidRig } from './rigSystem';
 
 const _twistAxis = new THREE.Vector3();
 const _twistQ = new THREE.Quaternion();
+const _arcQ = new THREE.Quaternion();
+const _hingeAxis = new THREE.Vector3(1, 0, 0);
 
 /** Signed twist angle of `q` about the unit `axis` (swing-twist decomposition). */
 export function twistAngleAbout(q: THREE.Quaternion, axis: THREE.Vector3): number {
@@ -16,19 +18,50 @@ export function twistAngleAbout(q: THREE.Quaternion, axis: THREE.Vector3): numbe
   return 2 * Math.atan2(p, w);
 }
 
+function softClampTwist(angle: number, maxAbs: number): number {
+  if (maxAbs <= 1e-4) return 0;
+  return maxAbs * Math.tanh(angle / maxAbs);
+}
+
 /**
- * Drives the roll helper bones from the current pose. Pure function of the primary
+ * Drives the roll/ribbon helper bones from the current pose. Pure function of the primary
  * bones' local rotations, so it is idempotent and safe to call before every render.
+ *
+ * Applies smooth anatomical twist saturation (preventing candy-wrapper collapse or ±180°
+ * branch-cut pops at overhead/high-kick angles) and, when `bendyStrength > 0`, adds a
+ * smooth bend-gated Ribbon arc cushion on elbow/knee helpers so joints crease organically
+ * without exceeding the 4-bone WebGL skinning budget.
  */
-export function updateRigTwist(rig: HumanoidRig, updateWorld = true): void {
+export function updateRigTwist(rig: HumanoidRig, updateWorld = true, bendyStrength = 0): void {
+  const bendy = THREE.MathUtils.clamp(bendyStrength, 0, 1);
   for (const t of rig.twist) {
     _twistAxis.copy(t.axisChild.position);
     if (_twistAxis.lengthSq() < 1e-12) {
       t.bone.quaternion.identity();
     } else {
       _twistAxis.normalize();
-      const angle = twistAngleAbout(t.driver.quaternion, _twistAxis);
-      t.bone.quaternion.copy(_twistQ.setFromAxisAngle(_twistAxis, angle * t.factor));
+      const rawAngle = twistAngleAbout(t.driver.quaternion, _twistAxis);
+      const isUpperArm = t.bone.name.startsWith('UpperArmRoll_');
+      const isWrist = t.bone.name.startsWith('WristRoll_');
+      const isElbow = t.bone.name.startsWith('ElbowRoll_');
+      const isKnee = t.bone.name.startsWith('KneeRoll_');
+
+      // Soft anatomical twist ceiling per joint avoids candy-wrapper skinning pinches
+      const maxTwist = isUpperArm ? 1.48 : isWrist ? 1.25 : 0.72;
+      const safeAngle = softClampTwist(rawAngle, maxTwist);
+      t.bone.quaternion.copy(_twistQ.setFromAxisAngle(_twistAxis, safeAngle * t.factor));
+
+      if (bendy > 1e-4 && (isElbow || isKnee)) {
+        // Smooth bend-gated ribbon arc cushion: 0° at straight limbs, smooth curve up to ~5.2° at deep flexion
+        const hingeBend = twistAngleAbout(t.parent.quaternion, _hingeAxis);
+        const absBend = Math.abs(hingeBend);
+        const ramp = THREE.MathUtils.smoothstep(absBend, 0.08, 1.95);
+        const arcAngle = THREE.MathUtils.clamp(hingeBend * -0.058 * bendy * ramp, -0.092, 0.092);
+        if (Math.abs(arcAngle) > 1e-5) {
+          _arcQ.setFromAxisAngle(_hingeAxis, arcAngle);
+          t.bone.quaternion.multiply(_arcQ);
+        }
+      }
     }
     if (updateWorld) t.bone.updateMatrixWorld(true);
   }

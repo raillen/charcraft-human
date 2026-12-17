@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { InteractiveDragProvider } from './context/InteractiveDragContext';
 import { ExportModal } from './components/ExportModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { ACCORDION_IDS, AccordionId } from './components/inspector/sectionMeta';
@@ -9,13 +10,20 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { CreditsModal } from './components/CreditsModal';
 import { TopToolbar } from './components/TopToolbar';
 import { ViewportOverlay } from './components/ViewportOverlay';
-import { ColorPalette, DEFAULT_CHARACTER_CONFIG } from './core/catalog';
+import {
+  ColorPalette,
+  DEFAULT_ANIMATION_CHECK_STATE,
+  DEFAULT_BONE_WEIGHT_DEBUG_STATE,
+  DEFAULT_CHARACTER_CONFIG,
+} from './core/catalog';
 import {
   canRedo,
   canUndo,
+  commitDragHistory,
   createHistory,
   pushHistory,
   redoHistory,
+  replacePresentHistory,
   undoHistory,
 } from './core/history';
 import {
@@ -36,13 +44,17 @@ import { PersistedStudioState, SCHEMA_VERSION, loadPersistedState } from './core
 import { exportCharacterAsset } from './engine/exporters';
 import { StudioViewportEngine } from './engine/viewportEngine';
 import {
+  AnimationCheckState,
   ArtStyleId,
+  BoneWeightDebugState,
+  BoneWeightGroupStats,
   CameraPresetId,
   CharacterConfig,
   CharacterPreset,
   ExportOptions,
   LockableSection,
   ModelStats,
+  RigIkTelemetry,
   ShaderId,
   ShortcutMap,
   ViewportSettings,
@@ -81,6 +93,14 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [creditsModalOpen, setCreditsModalOpen] = useState(false);
+  const [animationCheck, setAnimationCheck] = useState<AnimationCheckState>(() =>
+    structuredClone(DEFAULT_ANIMATION_CHECK_STATE)
+  );
+  const [boneWeightDebug, setBoneWeightDebug] = useState<BoneWeightDebugState>(() =>
+    structuredClone(DEFAULT_BONE_WEIGHT_DEBUG_STATE)
+  );
+  const [boneWeightStats, setBoneWeightStats] = useState<BoneWeightGroupStats | null>(null);
+  const [ikTelemetry, setIkTelemetry] = useState<RigIkTelemetry | null>(null);
   const { notice, showNotice } = useNotice();
   // 360px was the previous persisted default; new installs/docks open at the 392px blueprint width.
   const initialInspectorWidth = initial.inspectorWidth === 360 ? 392 : initial.inspectorWidth;
@@ -95,6 +115,9 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
   const viewportAreaRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<StudioViewportEngine | null>(null);
   const randomizeRevisionRef = useRef(0);
+  const dragDepthRef = useRef(0);
+  const dragStartConfigRef = useRef<CharacterConfig | null>(null);
+  const [isDraggingControl, setIsDraggingControl] = useState(false);
 
   const config = history.present;
   const configRef = useRef(config);
@@ -129,12 +152,47 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
 
   // Push character and viewport changes into the engine incrementally.
   useEffect(() => {
-    engineRef.current?.updateCharacter(config);
+    engineRef.current?.updateCharacter(config, { interactive: dragDepthRef.current > 0 });
   }, [config]);
 
   useEffect(() => {
     engineRef.current?.applyViewportSettings(viewport);
   }, [viewport]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setAnimationCheck(animationCheck);
+    if (animationCheck.enabled) {
+      setIkTelemetry(engine.getIkTelemetry());
+    } else {
+      setIkTelemetry(null);
+    }
+  }, [animationCheck]);
+
+  useEffect(() => {
+    if (!animationCheck.enabled) return;
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current;
+      if (engine) {
+        setIkTelemetry(engine.getIkTelemetry());
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [animationCheck.enabled]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const nextStats = engine.setBoneWeightDebug(boneWeightDebug);
+    setBoneWeightStats(nextStats);
+  }, [boneWeightDebug]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !boneWeightDebug.enabled) return;
+    setBoneWeightStats(engine.getBoneWeightStats());
+  }, [boneWeightDebug.enabled, config.artStyle, config.rig.boneWeightOverrides, stats.vertices]);
 
   useStudioTestHarness({
     getEngine: () => engineRef.current,
@@ -143,20 +201,63 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
     commitConfig: (next) => setHistory((prev) => pushHistory(prev, next)),
   });
 
-  usePersistedStudioState({
-    version: SCHEMA_VERSION,
-    theme,
-    inspectorWidth,
-    inspectorOpen,
-    openAccordions,
-    character: config,
-    viewport,
-    locks,
-    customPresets,
-    shortcuts,
-  });
+  usePersistedStudioState(
+    {
+      version: SCHEMA_VERSION,
+      theme,
+      inspectorWidth,
+      inspectorOpen,
+      openAccordions,
+      character: config,
+      viewport,
+      locks,
+      customPresets,
+      shortcuts,
+    },
+    isDraggingControl
+  );
+
+  const beginDrag = useCallback(() => {
+    dragDepthRef.current += 1;
+    if (dragDepthRef.current === 1) {
+      dragStartConfigRef.current = structuredClone(configRef.current);
+      setIsDraggingControl(true);
+      engineRef.current?.setInteractiveDrag(true, configRef.current);
+    }
+  }, []);
+
+  const endDrag = useCallback(() => {
+    if (dragDepthRef.current <= 0) return;
+    dragDepthRef.current -= 1;
+    if (dragDepthRef.current === 0) {
+      const startSnapshot = dragStartConfigRef.current;
+      const finalConfig = configRef.current;
+      dragStartConfigRef.current = null;
+      setIsDraggingControl(false);
+      if (startSnapshot) {
+        setHistory((prev) => {
+          if (JSON.stringify(prev.present) === JSON.stringify(startSnapshot)) {
+            return prev;
+          }
+          return commitDragHistory(prev, startSnapshot);
+        });
+      }
+      engineRef.current?.setInteractiveDrag(false, finalConfig);
+    }
+  }, []);
+
+  const dragContextValue = useMemo(
+    () => ({ beginDrag, endDrag }),
+    [beginDrag, endDrag]
+  );
 
   const updateConfig = useCallback((updater: (prev: CharacterConfig) => CharacterConfig) => {
+    if (dragDepthRef.current > 0) {
+      const next = enforceCompatibility(updater(configRef.current));
+      configRef.current = next;
+      setHistory((prev) => replacePresentHistory(prev, next));
+      return;
+    }
     setHistory((prev) => {
       const next = enforceCompatibility(updater(prev.present));
       return pushHistory(prev, next);
@@ -209,19 +310,20 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
 
   const handleSaveCustomPreset = useCallback(
     (name: string) => {
+      const current = configRef.current;
       const item: CharacterPreset = {
         id: createPresetId(),
         name,
-        description: `Seed ${config.seed}`,
-        artStyle: config.artStyle,
+        description: `Seed ${current.seed}`,
+        artStyle: current.artStyle,
         isCustom: true,
         createdAt: Date.now(),
-        config: structuredClone(config),
+        config: structuredClone(current),
       };
       setCustomPresets((prev) => [item, ...prev]);
       showNotice(`Preset "${name}" salvo localmente.`);
     },
-    [config, showNotice]
+    [showNotice]
   );
 
   const handleDeleteCustomPreset = useCallback((id: string) => {
@@ -339,28 +441,74 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
     async (options: ExportOptions) => {
       const engine = engineRef.current;
       if (!engine) return;
-      const result = await exportCharacterAsset({
-        rig: engine.character.rig,
-        metrics: engine.character.metrics,
-        config,
-        options,
-        capturePng: (transparent, res) => engine.captureScreenshotPng(transparent, res),
-      });
-      showNotice(result.message);
+      const restoreHeatmap = boneWeightDebug.enabled;
+      if (restoreHeatmap) {
+        engine.setBoneWeightDebug({ ...boneWeightDebug, enabled: false });
+      }
+      try {
+        const result = await exportCharacterAsset({
+          rig: engine.character.rig,
+          metrics: engine.character.metrics,
+          config: configRef.current,
+          options,
+          capturePng: (transparent, res) => engine.captureScreenshotPng(transparent, res),
+        });
+        showNotice(result.message);
+      } finally {
+        if (restoreHeatmap) {
+          setBoneWeightStats(engine.setBoneWeightDebug(boneWeightDebug));
+        }
+      }
     },
-    [config, showNotice]
+    [boneWeightDebug, showNotice]
   );
 
   const handleQuickExport = useCallback(
     (format: QuickExportFormat) => {
       void handleExport(
-        createQuickExportOptions(format, resolveExportFileName(undefined, config.seed))
+        createQuickExportOptions(format, resolveExportFileName(undefined, configRef.current.seed))
       ).catch((error: unknown) => {
         showNotice(error instanceof Error ? error.message : 'Falha inesperada na exportação.');
       });
     },
-    [config.seed, handleExport, showNotice]
+    [handleExport, showNotice]
   );
+
+  const handleScreenshot = useCallback(() => handleQuickExport('png'), [handleQuickExport]);
+  const handleExportJson = useCallback(() => handleQuickExport('json'), [handleQuickExport]);
+  const handleUndo = useCallback(() => setHistory((prev) => undoHistory(prev)), []);
+  const handleRedo = useCallback(() => setHistory((prev) => redoHistory(prev)), []);
+  const handleToggleInspector = useCallback(() => setInspectorOpen((v) => !v), []);
+  const handleCollapseInspector = useCallback(() => setInspectorOpen(false), []);
+  const handleOpenShortcuts = useCallback(() => setShortcutsModalOpen(true), []);
+  const handleOpenCredits = useCallback(() => setCreditsModalOpen(true), []);
+  const handleOpenExport = useCallback(() => setExportModalOpen(true), []);
+  const handleHideUi = useCallback(() => setUiHidden(true), []);
+  const handleTogglePlay = useCallback(() => {
+    updateConfig((prev) => ({
+      ...prev,
+      rig: {
+        ...prev.rig,
+        isPlaying: !prev.rig.isPlaying,
+        animation:
+          !prev.rig.externalClipId && prev.rig.animation === 'none'
+            ? 'idle'
+            : prev.rig.animation,
+      },
+    }));
+  }, [updateConfig]);
+  const handleClearExternalClip = useCallback(() => {
+    updateConfig((prev) => ({
+      ...prev,
+      rig: { ...prev.rig, externalClipId: null, animation: 'idle', isPlaying: true },
+    }));
+  }, [updateConfig]);
+  const handleToggleSkeleton = useCallback(() => {
+    updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showSkeleton: !prev.rig.showSkeleton } }));
+  }, [updateConfig]);
+  const handleToggleBaseMesh = useCallback(() => {
+    updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showBaseMesh: !prev.rig.showBaseMesh } }));
+  }, [updateConfig]);
 
   const handleToggleFullscreen = useCallback(() => {
     const el = viewportAreaRef.current;
@@ -390,6 +538,7 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
   });
 
   return (
+    <InteractiveDragProvider value={dragContextValue}>
     <div
       data-art-style={config.artStyle}
       data-seed={config.seed}
@@ -402,15 +551,15 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
           onRandomizeAll={handleRandomizeAll}
           canUndo={canUndo(history)}
           canRedo={canRedo(history)}
-          onUndo={() => setHistory((prev) => undoHistory(prev))}
-          onRedo={() => setHistory((prev) => redoHistory(prev))}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           inspectorOpen={inspectorOpen}
-          onToggleInspector={() => setInspectorOpen((v) => !v)}
-          onOpenShortcuts={() => setShortcutsModalOpen(true)}
-          onOpenCredits={() => setCreditsModalOpen(true)}
-          onOpenExport={() => setExportModalOpen(true)}
+          onToggleInspector={handleToggleInspector}
+          onOpenShortcuts={handleOpenShortcuts}
+          onOpenCredits={handleOpenCredits}
+          onOpenExport={handleOpenExport}
           stats={stats}
           artStyleLabel={config.artStyle === 'mpfb2' ? 'MPFB2 Realista' : 'MakeHuman LowPolyRes'}
           onRestore={handleRestoreDefaults}
@@ -440,54 +589,33 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
             onChangeShader={handleChangeShader}
             onCameraPreset={handleCameraPreset}
             onFrame={handleFrame}
-            onScreenshot={() => handleQuickExport('png')}
+            onScreenshot={handleScreenshot}
             onToggleFullscreen={handleToggleFullscreen}
             stats={stats}
             isPlaying={config.rig.isPlaying}
             animation={config.rig.animation}
-            onTogglePlay={() =>
-              updateConfig((prev) => ({
-                ...prev,
-                rig: {
-                  ...prev.rig,
-                  isPlaying: !prev.rig.isPlaying,
-                  animation:
-                    !prev.rig.externalClipId && prev.rig.animation === 'none'
-                      ? 'idle'
-                      : prev.rig.animation,
-                },
-              }))
-            }
+            onTogglePlay={handleTogglePlay}
             uiHidden={uiHidden}
             canUndo={canUndo(history)}
             canRedo={canRedo(history)}
-            onUndo={() => setHistory((prev) => undoHistory(prev))}
-            onRedo={() => setHistory((prev) => redoHistory(prev))}
-            onHideUi={() => setUiHidden(true)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onHideUi={handleHideUi}
             onRandomizeAll={handleRandomizeAll}
             seed={config.seed}
             onApplySeed={handleApplySeed}
             onSaveCustomPreset={handleSaveCustomPreset}
             onImportJson={handleImportJson}
-            onExportJson={() => handleQuickExport('json')}
+            onExportJson={handleExportJson}
             pose={config.rig.pose}
             externalClipId={config.rig.externalClipId}
             onChangePose={handleChangePose}
             onChangeAnimation={handleChangeAnimation}
-            onClearExternalClip={() =>
-              updateConfig((prev) => ({
-                ...prev,
-                rig: { ...prev.rig, externalClipId: null, animation: 'idle', isPlaying: true },
-              }))
-            }
+            onClearExternalClip={handleClearExternalClip}
             showSkeleton={config.rig.showSkeleton}
             showBaseMesh={config.rig.showBaseMesh}
-            onToggleSkeleton={() =>
-              updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showSkeleton: !prev.rig.showSkeleton } }))
-            }
-            onToggleBaseMesh={() =>
-              updateConfig((prev) => ({ ...prev, rig: { ...prev.rig, showBaseMesh: !prev.rig.showBaseMesh } }))
-            }
+            onToggleSkeleton={handleToggleSkeleton}
+            onToggleBaseMesh={handleToggleBaseMesh}
           />
 
           {/* Discrete restore UI button in Zen mode */}
@@ -544,14 +672,20 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
                 onApplyPalette={handleApplyPalette}
                 onUpdateViewport={handleUpdateViewport}
                 onChangeShader={handleChangeShader}
-                onOpenExportModal={() => setExportModalOpen(true)}
+                onOpenExportModal={handleOpenExport}
                 onQuickExportFormat={handleQuickExport}
                 activeTab={activeInspectorTab}
                 onTabChange={setActiveInspectorTab}
                 onRandomizeAll={handleRandomizeAll}
-                onCollapseInspector={() => setInspectorOpen(false)}
+                onCollapseInspector={handleCollapseInspector}
                 focusRequest={searchFocusRequest}
-                onOpenCredits={() => setCreditsModalOpen(true)}
+                onOpenCredits={handleOpenCredits}
+                animationCheck={animationCheck}
+                onChangeAnimationCheck={setAnimationCheck}
+                ikTelemetry={ikTelemetry}
+                boneWeightDebug={boneWeightDebug}
+                onChangeBoneWeightDebug={setBoneWeightDebug}
+                boneWeightStats={boneWeightStats}
               />
             </div>
           </>
@@ -578,5 +712,6 @@ export default function App() {  const initialStateRef = useRef<PersistedStudioS
         onClose={() => setCreditsModalOpen(false)}
       />
     </div>
+    </InteractiveDragProvider>
   );
 }

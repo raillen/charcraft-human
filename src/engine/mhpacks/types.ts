@@ -139,6 +139,10 @@ export interface ParsedObjMesh {
   renderToCompact: Int32Array;
   uvs: Float32Array;
   indices: Uint32Array;
+  /** Original unrefined compact vertex count before midpoint refinement (equals compactVertexCount if unrefined). */
+  baseCompactVertexCount?: number;
+  /** Flat pairs [a0, b0, a1, b1, ...] for each midpoint vertex appended after baseCompactVertexCount. */
+  midpointParents?: Int32Array;
 }
 
 export interface MhcloAxisScale {

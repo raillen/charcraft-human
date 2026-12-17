@@ -201,7 +201,9 @@ function measureAxisScale(
   }
   const diff = Math.abs(positions[spec.v1 * 3 + axis] - positions[spec.v0 * 3 + axis]);
   const s = diff / spec.denom;
-  return Number.isFinite(s) && s > 1e-5 ? s : 0.1;
+  if (!Number.isFinite(s) || s <= 1e-5) return 0.1;
+  // Guard against degenerate/collapsed reference pairs exploding offsets.
+  return Math.max(0.015, Math.min(0.45, s));
 }
 
 export interface MhcloSubdivisionDelta {
@@ -213,15 +215,24 @@ export interface MhcloSubdivisionDelta {
  * Fits `.mhclo` / `.proxy` vertices directly onto a morphed & meter-normalized
  * `hm08` global vertex buffer (`fullPositions`), working identically for BOTH
  * `mpfb2` and `lowpolyres`.
+ *
+ * When `baseFullPositions` (unmorphed `hm08` decimeter buffer) is supplied,
+ * extrapolated barycentric rows (`|w0|+|w1|+|w2| > 1.5`, common in MakeHuman
+ * suits, robes, helmets, and accessories with weights up to ±350) are evaluated
+ * via rest-pose extrapolation offset + convex-clamped morph displacement so
+ * non-linear morphs, procedural sculpting, and Catmull-Clark L1 smoothing can
+ * never amplify tiny triangle deltas into spikes.
  */
 export function evaluateMhcloCompactPositions(
   binding: MhcloBindingData,
   fullPositions: Float32Array,
-  subdivisionDelta?: MhcloSubdivisionDelta
+  subdivisionDelta?: MhcloSubdivisionDelta,
+  baseFullPositions?: Float32Array
 ): Float32Array {
   const count = binding.vertexCount;
   const out = new Float32Array(count * 3);
   const maxGlobal = fullPositions.length / 3;
+  const hasBase = Boolean(baseFullPositions && baseFullPositions.length >= fullPositions.length);
   const sxL = measureAxisScale(fullPositions, 0, binding.xScale);
   const syL = measureAxisScale(fullPositions, 1, binding.yScale);
   const szL = measureAxisScale(fullPositions, 2, binding.zScale);
@@ -250,36 +261,110 @@ export function evaluateMhcloCompactPositions(
   const g2c = subdivisionDelta?.globalToCompact;
 
   const clampIdx = (vi: number) => (vi >= 0 && vi < maxGlobal ? vi * 3 : 0);
-  const axisAt = (vi: number, axis: 0 | 1 | 2): number => {
-    const baseVal = fullPositions[clampIdx(vi) + axis];
-    if (!subPos || !g2c || vi < 0 || vi >= g2c.length) return baseVal;
+  const ccDeltaAxis = (vi: number, axis: 0 | 1 | 2): number => {
+    if (!subPos || !g2c || vi < 0 || vi >= g2c.length) return 0;
     const ci = g2c[vi];
-    if (ci < 0 || ci * 3 + 2 >= subPos.length) return baseVal;
-    return subPos[ci * 3 + axis];
+    if (ci < 0 || ci * 3 + 2 >= subPos.length) return 0;
+    return subPos[ci * 3 + axis] - fullPositions[clampIdx(vi) + axis];
   };
 
   for (let i = 0; i < count; i++) {
     const o = i * 3;
     const v0i = binding.v0[i];
+    const o0 = clampIdx(v0i);
     if (binding.rowKind[i] === 1) {
-      out[o] = axisAt(v0i, 0);
-      out[o + 1] = axisAt(v0i, 1);
-      out[o + 2] = axisAt(v0i, 2);
-    } else {
-      const v1i = binding.v1[i];
-      const v2i = binding.v2[i];
-      const w0 = binding.w0[i];
-      const w1 = binding.w1[i];
-      const w2 = binding.w2[i];
-      const ax = w0 * axisAt(v0i, 0) + w1 * axisAt(v1i, 0) + w2 * axisAt(v2i, 0);
-      const ay = w0 * axisAt(v0i, 1) + w1 * axisAt(v1i, 1) + w2 * axisAt(v2i, 1);
-      const az = w0 * axisAt(v0i, 2) + w1 * axisAt(v1i, 2) + w2 * axisAt(v2i, 2);
-      const useRight =
-        hasRight && Math.abs(ax - rightRefX) < Math.abs(ax - leftRefX);
-      out[o] = ax + binding.dx[i] * (useRight ? sxR : sxL);
-      out[o + 1] = ay + binding.dy[i] * (useRight ? syR : syL);
-      out[o + 2] = az + binding.dz[i] * (useRight ? szR : szL);
+      out[o] = fullPositions[o0] + ccDeltaAxis(v0i, 0);
+      out[o + 1] = fullPositions[o0 + 1] + ccDeltaAxis(v0i, 1);
+      out[o + 2] = fullPositions[o0 + 2] + ccDeltaAxis(v0i, 2);
+      continue;
     }
+
+    const v1i = binding.v1[i];
+    const v2i = binding.v2[i];
+    const o1 = clampIdx(v1i);
+    const o2 = clampIdx(v2i);
+    const w0 = binding.w0[i];
+    const w1 = binding.w1[i];
+    const w2 = binding.w2[i];
+
+    const absSum = Math.abs(w0) + Math.abs(w1) + Math.abs(w2);
+    const isExtrapolated = absSum > 1.5;
+
+    let cw0 = w0;
+    let cw1 = w1;
+    let cw2 = w2;
+    if (isExtrapolated || w0 < 0 || w1 < 0 || w2 < 0) {
+      const p0 = Math.max(0, w0);
+      const p1 = Math.max(0, w1);
+      const p2 = Math.max(0, w2);
+      const pSum = p0 + p1 + p2;
+      if (pSum > 1e-6) {
+        cw0 = p0 / pSum;
+        cw1 = p1 / pSum;
+        cw2 = p2 / pSum;
+      } else {
+        cw0 = 1 / 3;
+        cw1 = 1 / 3;
+        cw2 = 1 / 3;
+      }
+    }
+
+    let ax: number;
+    let ay: number;
+    let az: number;
+    let useRight: boolean;
+
+    if (isExtrapolated && hasBase && baseFullPositions) {
+      // Convex anchor on the live morphed body + exact rest-pose extrapolation
+      // vector scaled by the current axis scales: 0 error on unmorphed hm08,
+      // Lipschitz <= 1 under any morph/sculpt (no 100x-350x spikes).
+      const cx =
+        cw0 * fullPositions[o0] + cw1 * fullPositions[o1] + cw2 * fullPositions[o2];
+      const cy =
+        cw0 * fullPositions[o0 + 1] + cw1 * fullPositions[o1 + 1] + cw2 * fullPositions[o2 + 1];
+      const cz =
+        cw0 * fullPositions[o0 + 2] + cw1 * fullPositions[o1 + 2] + cw2 * fullPositions[o2 + 2];
+
+      const dw0 = w0 - cw0;
+      const dw1 = w1 - cw1;
+      const dw2 = w2 - cw2;
+      const exBase =
+        dw0 * baseFullPositions[o0] + dw1 * baseFullPositions[o1] + dw2 * baseFullPositions[o2];
+      const eyBase =
+        dw0 * baseFullPositions[o0 + 1] +
+        dw1 * baseFullPositions[o1 + 1] +
+        dw2 * baseFullPositions[o2 + 1];
+      const ezBase =
+        dw0 * baseFullPositions[o0 + 2] +
+        dw1 * baseFullPositions[o1 + 2] +
+        dw2 * baseFullPositions[o2 + 2];
+
+      useRight = hasRight && Math.abs(cx - rightRefX) < Math.abs(cx - leftRefX);
+      const sx = useRight ? sxR : sxL;
+      const sy = useRight ? syR : syL;
+      const sz = useRight ? szR : szL;
+      ax = cx + exBase * sx;
+      ay = cy + eyBase * sy;
+      az = cz + ezBase * sz;
+    } else {
+      ax = w0 * fullPositions[o0] + w1 * fullPositions[o1] + w2 * fullPositions[o2];
+      ay = w0 * fullPositions[o0 + 1] + w1 * fullPositions[o1 + 1] + w2 * fullPositions[o2 + 1];
+      az = w0 * fullPositions[o0 + 2] + w1 * fullPositions[o1 + 2] + w2 * fullPositions[o2 + 2];
+      useRight = hasRight && Math.abs(ax - rightRefX) < Math.abs(ax - leftRefX);
+    }
+
+    // Apply Catmull-Clark L1 delta using convex weights (and smooth attenuation
+    // for far-extrapolated rows) so L1 smoothing never explodes or tears seams.
+    if (subPos && g2c) {
+      const ccAtten = isExtrapolated ? Math.min(1, 1.5 / absSum) : 1;
+      ax += (cw0 * ccDeltaAxis(v0i, 0) + cw1 * ccDeltaAxis(v1i, 0) + cw2 * ccDeltaAxis(v2i, 0)) * ccAtten;
+      ay += (cw0 * ccDeltaAxis(v0i, 1) + cw1 * ccDeltaAxis(v1i, 1) + cw2 * ccDeltaAxis(v2i, 1)) * ccAtten;
+      az += (cw0 * ccDeltaAxis(v0i, 2) + cw1 * ccDeltaAxis(v1i, 2) + cw2 * ccDeltaAxis(v2i, 2)) * ccAtten;
+    }
+
+    out[o] = ax + binding.dx[i] * (useRight ? sxR : sxL);
+    out[o + 1] = ay + binding.dy[i] * (useRight ? syR : syL);
+    out[o + 2] = az + binding.dz[i] * (useRight ? szR : szL);
   }
 
   return out;

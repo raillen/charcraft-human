@@ -1,4 +1,5 @@
 export const CUSTOM_VERTEX_SHADER = /* glsl */ `
+  #include <morphtarget_pars_vertex>
   #include <skinning_pars_vertex>
   uniform float uVertexSnap;
   uniform float uAffineWarp;
@@ -28,6 +29,7 @@ export const CUSTOM_VERTEX_SHADER = /* glsl */ `
     #endif
     vec3 objectNormal = vec3(normal);
     vec3 transformed = vec3(position);
+    #include <morphtarget_vertex>
     #include <skinbase_vertex>
     #include <skinnormal_vertex>
     #include <skinning_vertex>

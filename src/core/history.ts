@@ -27,6 +27,39 @@ export function pushHistory<T>(stack: HistoryStack<T>, next: T): HistoryStack<T>
   };
 }
 
+/**
+ * Replaces the active state in-place during an interactive drag without
+ * growing the undo stack or performing redundant deep clones.
+ */
+export function replacePresentHistory<T>(stack: HistoryStack<T>, next: T): HistoryStack<T> {
+  return {
+    past: stack.past,
+    present: next,
+    future: [],
+    maxSize: stack.maxSize,
+  };
+}
+
+/**
+ * Commits a completed interactive drag as a single undoable entry from
+ * `dragStartSnapshot` to `stack.present`.
+ */
+export function commitDragHistory<T>(
+  stack: HistoryStack<T>,
+  dragStartSnapshot: T
+): HistoryStack<T> {
+  const past = [...stack.past, structuredClone(dragStartSnapshot)];
+  if (past.length > stack.maxSize) {
+    past.shift();
+  }
+  return {
+    past,
+    present: structuredClone(stack.present),
+    future: [],
+    maxSize: stack.maxSize,
+  };
+}
+
 export function undoHistory<T>(stack: HistoryStack<T>): HistoryStack<T> {
   if (stack.past.length === 0) return stack;
   const previous = stack.past[stack.past.length - 1];

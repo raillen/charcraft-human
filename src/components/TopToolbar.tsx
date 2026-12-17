@@ -45,7 +45,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-export const TopToolbar: React.FC<TopToolbarProps> = ({
+export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
   theme,
   onToggleTheme,
   inspectorOpen,
@@ -62,7 +62,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const results = searchTargets(query);
+  const results = open && query.trim() ? searchTargets(query) : [];
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -269,4 +269,4 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       </div>
     </header>
   );
-};
+});

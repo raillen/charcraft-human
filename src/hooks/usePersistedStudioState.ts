@@ -8,7 +8,7 @@ const PERSIST_DEBOUNCE_MS = 180;
  * explicit per field so a new unrelated render (for example a stats update)
  * never schedules a write.
  */
-export function usePersistedStudioState(state: PersistedStudioState): void {
+export function usePersistedStudioState(state: PersistedStudioState, paused = false): void {
   const {
     theme,
     inspectorWidth,
@@ -22,6 +22,7 @@ export function usePersistedStudioState(state: PersistedStudioState): void {
   } = state;
 
   useEffect(() => {
+    if (paused) return;
     const timer = window.setTimeout(() => {
       savePersistedState({
         version: state.version,
@@ -39,6 +40,7 @@ export function usePersistedStudioState(state: PersistedStudioState): void {
 
     return () => window.clearTimeout(timer);
   }, [
+    paused,
     theme,
     inspectorWidth,
     inspectorOpen,

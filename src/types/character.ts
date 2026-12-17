@@ -139,7 +139,23 @@ export type ShaderId =
   | 'outline';
 
 export type PoseId = 'neutral' | 'tpose' | 'apose' | 'heroic' | 'relaxed' | 'wave' | 'custom';
-export type AnimationId = 'none' | 'idle' | 'walk' | 'run' | 'wave' | 'jump';
+export type AnimationId =
+  | 'none'
+  | 'idle'
+  | 'walk'
+  | 'jog'
+  | 'run'
+  | 'sneak'
+  | 'crouch_idle'
+  | 'jump'
+  | 'combat_idle'
+  | 'punch_combo'
+  | 'kick'
+  | 'wave'
+  | 'celebrate'
+  | 'dance_groove'
+  | 'stretch'
+  | 'look_around';
 
 export type CameraPresetId = 'threeQuarter' | 'front' | 'side' | 'back' | 'top' | 'face';
 export type LightingPresetId = 'studio' | 'warm' | 'cool' | 'dramatic' | 'flat';
@@ -380,6 +396,96 @@ export interface ShaderParams {
   ps1Jitter: number; // 0 - 1
 }
 
+export type AnimationCheckRegion =
+  | 'headNeck'
+  | 'torso'
+  | 'arms'
+  | 'hands'
+  | 'legs'
+  | 'feet';
+
+export type AnimationCheckMode = 'isolate' | 'calibrate';
+
+export interface AnimationCheckState {
+  enabled: boolean;
+  mode: AnimationCheckMode;
+  regions: Record<AnimationCheckRegion, boolean>;
+  /** Renders live 3D torso/upper-limb collision capsules & closest-point markers in the viewport. */
+  showCollisionOverlay?: boolean;
+}
+
+export type CollisionValidationStatus = 'clear' | 'proximity' | 'contact';
+export type UpperLimbSegmentId = 'upperArm' | 'forearm' | 'hand';
+export type TorsoZoneId = 'chest' | 'waist' | 'pelvis';
+
+export interface ArmTorsoValidationSide {
+  status: CollisionValidationStatus;
+  /** Signed surface-to-surface clearance in millimeters (> 0 clear, <= 0 contact/overlap). */
+  clearanceMm: number;
+  closestSegment: UpperLimbSegmentId;
+  closestTorsoZone: TorsoZoneId;
+  correctedContacts: number;
+}
+
+export interface TorsoArmCollisionTelemetry {
+  overallStatus: CollisionValidationStatus;
+  minClearanceMm: number;
+  activeCorrections: number;
+  left: ArmTorsoValidationSide;
+  right: ArmTorsoValidationSide;
+}
+
+export interface RigIkTelemetry {
+  kneeLeftDeg: number;
+  kneeRightDeg: number;
+  elbowLeftDeg: number;
+  elbowRightDeg: number;
+  spineTiltDeg: number;
+  headYawDeg: number;
+  torsoArmCollision?: TorsoArmCollisionTelemetry;
+}
+
+export type BoneWeightGroupId =
+  | 'hips'
+  | 'spine'
+  | 'chest'
+  | 'neck'
+  | 'head'
+  | 'shoulders'
+  | 'upperArms'
+  | 'forearms'
+  | 'hands'
+  | 'thighs'
+  | 'shins'
+  | 'feet';
+
+export type BoneWeightSideFilter = 'both' | 'L' | 'R';
+
+export interface BoneWeightAdjustment {
+  /** Multiplier applied to this bone group's influence before renormalization (0.2 - 2.5). */
+  gain: number;
+  /** Number of Laplacian mesh-edge smoothing iterations (0 - 6). */
+  smooth: number;
+  /** Power-curve falloff sharpness (0.4 - 2.2; >1 sharpens, <1 softens). */
+  contrast: number;
+}
+
+export type BoneWeightOverrides = Partial<Record<BoneWeightGroupId, BoneWeightAdjustment>>;
+
+export interface BoneWeightDebugState {
+  enabled: boolean;
+  selectedGroup: BoneWeightGroupId;
+  side: BoneWeightSideFilter;
+}
+
+export interface BoneWeightGroupStats {
+  affectedVertices: number;
+  totalVertices: number;
+  avgWeight: number;
+  maxWeight: number;
+  matchedBoneNames: string[];
+}
+
 export interface RigParams {
   pose: PoseId;
   animation: AnimationId;
@@ -387,12 +493,24 @@ export interface RigParams {
   externalRootMotion: 'in-place' | 'full';
   animationSpeed: number; // 0.25 - 2.5
   isPlaying: boolean;
+  /** Enables 2-Bone Analytical IK for procedural animations. */
+  ikEnabled: boolean;
+  /** Locks stance feet to the floor plane (ankleRestY). */
+  footLocking: boolean;
+  /** Bendy Spine Hermite spline + Ribbon limb arc intensity (0 - 1). */
+  bendyStrength: number;
+  /** Head/neck Look-At stabilization intensity (0 - 1). */
+  lookAtStrength: number;
   showSkeleton: boolean;
   showBaseMesh: boolean;
   preventIntersections: boolean;
+  /** Extra safety clearance (meters) for full-body self-collision physics (0 - 0.04). */
+  collisionMargin: number;
   gripLeft: number;
   gripRight: number;
   customJoints: CustomJointOverrides;
+  /** Optional non-destructive per-bone-group skinning weight corrections. */
+  boneWeightOverrides?: BoneWeightOverrides;
 }
 
 export type MhPackSlotId =

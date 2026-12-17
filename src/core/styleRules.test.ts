@@ -46,6 +46,6 @@ test('MPFB2 and LowPolyRes capability flags match style pack contract', () => {
     assert.equal(rules.restoreHiResOnLeaveRetro, true);
     assert.equal(rules.blocky, false);
     assert.equal(rules.showWardrobe, false);
-    assert.equal(rules.poseCollision, false);
+    assert.equal(rules.poseCollision, true);
   }
 });

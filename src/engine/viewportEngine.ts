@@ -2,16 +2,36 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  AnimationCheckState,
+  BoneWeightDebugState,
+  BoneWeightGroupStats,
   CameraPresetId,
   CharacterConfig,
   LightingPresetId,
   ModelStats,
+  RigIkTelemetry,
   ViewportSettings,
 } from '../types/character';
+import {
+  DEFAULT_ANIMATION_CHECK_STATE,
+  DEFAULT_BONE_WEIGHT_DEBUG_STATE,
+} from '../core/catalog';
 import { ModularCharacterAssembly } from './characterBuilder';
 import { getStyleModule } from './styles/registry';
 import { applyHandGrip, evaluateRigPose, getExtraArmOutward, updateRigTwist } from './rigSystem';
-import { getPoseCollisionSettings, PoseObstacle } from './anatomy/poseCollision';
+import {
+  getPoseCollisionSettings,
+  measureTorsoUpperLimbValidation,
+  PoseObstacle,
+  resolvePoseCollisions,
+} from './anatomy/poseCollision';
+import { TorsoArmCollisionOverlay } from './anatomy/collisionOverlay';
+import {
+  applyBoneWeightOverridesToTree,
+  clearBoneWeightHeatmapMaterials,
+  updateBoneWeightHeatmapOnTree,
+} from './anatomy/boneWeightTools';
+import { isAnimationCheckActive, measureRigIkTelemetry } from './animation/procedural';
 import {
   evaluateLoadedCinevvaClipOnRig,
   getCinevvaClipInfo,
@@ -23,14 +43,19 @@ import { getLoadedMhPackBvhPose } from './mhpacks';
 import {
   DEFAULT_SCENE_LIGHT_STATE,
   SceneLightState,
-  updateShaderUniformsOnTree,
 } from './shaderSystem';
 import { createContactShadowTexture, disposeTextureCache } from './textureGenerator';
 import { disposeObject3D } from './dispose';
 import { computeMeshStats } from './sceneStats';
 import { applySecondaryMotion, createMotionState, hairMotionTarget, stepHairMotion } from './secondaryMotion';
-import { updateRegisteredClothCollisions } from './garments/clothCollision';
-import { updateBlinkLids } from './animation/faceAnimation';
+import { classifyConfigChange } from './performance/dirtyClassifier';
+import { CharacterBakeWorkerClient } from './workers/bakeWorkerClient';
+import { getMpfb2AssetVersion, getMpfb2BaseMesh, getMpfb2FullPositions, isMpfb2Ready } from './styles/mpfb2/data';
+import { evaluateMpfb2CompactAndFullPositions, getBakedMpfb2Body } from './styles/mpfb2/morph';
+import { getMpfb2StaticSupportWeights } from './styles/mpfb2';
+import { placeMpfb2Rig } from './styles/mpfb2/rigAdapter';
+import { captureRigPose, restoreRigPose } from './rigSystem';
+import type { Hm08BodySupport } from './styles/types';
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -63,12 +88,23 @@ export class StudioViewportEngine {
   private axesHelper: THREE.AxesHelper;
   private contactShadow: THREE.Mesh;
   private shadowCatcher: THREE.Mesh;
+  private collisionOverlay: TorsoArmCollisionOverlay;
   private envTexture: THREE.Texture | null = null;
 
   public character: ModularCharacterAssembly;
   private currentConfig: CharacterConfig;
   private currentViewport: ViewportSettings;
   private poseObstacles: readonly PoseObstacle[] = [];
+  private animationCheckState: AnimationCheckState = structuredClone(DEFAULT_ANIMATION_CHECK_STATE);
+  private boneWeightDebugState: BoneWeightDebugState = { ...DEFAULT_BONE_WEIGHT_DEBUG_STATE };
+  private lastWeightOverrideSig = '{}';
+  private lastBoneWeightStats: BoneWeightGroupStats = {
+    affectedVertices: 0,
+    totalVertices: 0,
+    avgWeight: 0,
+    maxWeight: 0,
+    matchedBoneNames: [],
+  };
 
   private isSoftwareGl: boolean;
   private frameId = 0;
@@ -83,7 +119,30 @@ export class StudioViewportEngine {
   private lastTickMs = 0;
   private animTime = 0;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private workerPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPrewarmKey = '';
   private syncToken = 0;
+  private interactiveDragActive = false;
+  private interactiveDirty = false;
+  private interactiveRafId: number | null = null;
+  private bakeWorker = new CharacterBakeWorkerClient();
+  private perfMetrics: {
+    lastInteractiveMs: number;
+    lastWorkerBakeMs: number;
+    lastWorkerPhases: Record<string, number> | null;
+    interactivePreviewCount: number;
+    fastPathSkipCount: number;
+    workerFinalizeCount: number;
+    syncRebuildCount: number;
+  } = {
+    lastInteractiveMs: 0,
+    lastWorkerBakeMs: 0,
+    lastWorkerPhases: null,
+    interactivePreviewCount: 0,
+    fastPathSkipCount: 0,
+    workerFinalizeCount: 0,
+    syncRebuildCount: 0,
+  };
   private motionState = createMotionState();
   private lightState: SceneLightState = {
     keyDir: DEFAULT_SCENE_LIGHT_STATE.keyDir.clone(),
@@ -153,7 +212,11 @@ export class StudioViewportEngine {
     // Roll helpers follow whatever pose/clip code ran this frame (after the scene's
     // world-matrix update, before skeletons upload their bone matrices).
     this.scene.onBeforeRender = () => {
-      if (this.character) updateRigTwist(this.character.rig);
+      if (this.character) {
+        const r = this.currentConfig.rig;
+        const bendy = !r.externalClipId && r.isPlaying && r.animation !== 'none' ? r.bendyStrength : 0;
+        updateRigTwist(this.character.rig, true, bendy);
+      }
     };
 
     // Studio RoomEnvironment PMREM reflections (runs on both GPU & software WebGL)
@@ -240,6 +303,10 @@ export class StudioViewportEngine {
     this.shadowCatcher.receiveShadow = true;
     this.scene.add(this.shadowCatcher);
 
+    // Real-time 3D Torso ↔ Upper-Limb collision inspector overlay
+    this.collisionOverlay = new TorsoArmCollisionOverlay();
+    this.scene.add(this.collisionOverlay.group);
+
     // Grid & Axes
     this.gridHelper = new THREE.GridHelper(6, 12, 0x9aa3b2, 0xd1d6df);
     this.gridHelper.position.y = 0;
@@ -286,7 +353,13 @@ export class StudioViewportEngine {
     const mod = getStyleModule(config.artStyle);
     const clipId = config.rig.externalClipId;
     const hadClipBefore = clipId ? Boolean(getLoadedCinevvaClip(clipId)) : true;
-    const loadedStyleNew = await (mod.ensureAssets ? mod.ensureAssets(config) : Promise.resolve(false));
+    let loadedStyleNew = false;
+    try {
+      loadedStyleNew = await (mod.ensureAssets ? mod.ensureAssets(config) : Promise.resolve(false));
+    } catch (err) {
+      console.warn('[polyforge] Failed to load style assets:', err);
+      loadedStyleNew = false;
+    }
     if (clipId && !hadClipBefore) {
       await loadCinevvaCatalogBrowser()
         .then(() => loadCinevvaClip(clipId))
@@ -302,6 +375,7 @@ export class StudioViewportEngine {
     this.hasRenderedBody = true;
     if (loadedStyleNew || shouldFrame) {
       this.character.rebuildAll(active, this.currentViewport.wireframe);
+      this.refreshBoneWeightVisualization();
     }
     this.evaluatePoseNow();
     if (shouldFrame) {
@@ -311,14 +385,112 @@ export class StudioViewportEngine {
     this.updateLoopState();
     this.controls.update();
     this.renderer.render(this.scene, this.activeCamera);
+    this.scheduleBakeWorkerPrewarm(active);
+  }
+
+  private scheduleBakeWorkerPrewarm(config: CharacterConfig): void {
+    if (
+      this.disposed ||
+      !this.bakeWorker.isAvailable() ||
+      config.artStyle !== 'mpfb2' ||
+      !isMpfb2Ready(config.mpfb2.rigPreset)
+    ) {
+      return;
+    }
+    const subLevel: 0 | 1 = config.mpfb2.subdivisionLevel === 1 ? 1 : 0;
+    const prewarmKey = `${config.mpfb2.rigPreset}|sub${subLevel}|v${getMpfb2AssetVersion()}`;
+    if (this.lastPrewarmKey === prewarmKey) return;
+    this.lastPrewarmKey = prewarmKey;
+
+    if (this.workerPrewarmTimer !== null) {
+      clearTimeout(this.workerPrewarmTimer);
+    }
+    this.workerPrewarmTimer = setTimeout(() => {
+      this.workerPrewarmTimer = null;
+      if (this.disposed || this.interactiveDragActive) return;
+      const active = this.currentConfig;
+      if (active.artStyle !== 'mpfb2' || !isMpfb2Ready(active.mpfb2.rigPreset)) return;
+      const base = getMpfb2BaseMesh();
+      const activeSub: 0 | 1 = active.mpfb2.subdivisionLevel === 1 ? 1 : 0;
+      const staticWeights = getMpfb2StaticSupportWeights(active, this.character.rig, activeSub);
+      const support: Hm08BodySupport | null = staticWeights
+        ? {
+            fullPositions: getMpfb2FullPositions(),
+            baseFullPositions: getMpfb2FullPositions(),
+            globalToCompact: base.globalToCompact,
+            globalCanonicalWeights: staticWeights.globalCanonicalWeights,
+            boneNames: staticWeights.boneNames,
+            bodySurface: {
+              positions: base.positions,
+              triangles: base.compactIndices,
+              compactWeights: staticWeights.compactWeights,
+              compactToGlobal: base.compactToGlobal,
+              subdivisionLevel: activeSub,
+            },
+          }
+        : null;
+      this.bakeWorker.prewarm({
+        baseKey: `mpfb2-v${getMpfb2AssetVersion()}`,
+        base,
+        weightsKey: `${active.mpfb2.rigPreset}|sub${activeSub}|v${getMpfb2AssetVersion()}`,
+        support,
+      });
+    }, 350);
+  }
+
+  public getPerformanceMetrics() {
+    return {
+      ...this.perfMetrics,
+      workerAvailable: this.bakeWorker.isAvailable(),
+      lastWorkerError: this.bakeWorker.getLastError(),
+      interactiveDragActive: this.interactiveDragActive,
+    };
+  }
+
+  /**
+   * Begins or ends an interactive slider/color drag session.
+   * During drag: cancels background high-res worker jobs and runs rAF-paced
+   * GPU morph / Level-0 in-place previews. On release: dispatches the canonical
+   * high-quality Catmull-Clark L1 + BVH garment clearance bake to the Web Worker.
+   */
+  public setInteractiveDrag(active: boolean, latestConfig?: CharacterConfig): void {
+    if (latestConfig) {
+      this.currentConfig = latestConfig;
+    }
+    if (active) {
+      this.interactiveDragActive = true;
+      if (this.syncTimer !== null) {
+        clearTimeout(this.syncTimer);
+        this.syncTimer = null;
+      }
+      this.syncToken++;
+      this.bakeWorker.cancelPending();
+      this.character.beginInteractiveSession(this.currentConfig);
+      return;
+    }
+
+    this.interactiveDragActive = false;
+    if (this.interactiveRafId !== null) {
+      cancelAnimationFrame(this.interactiveRafId);
+      this.interactiveRafId = null;
+    }
+
+    const needsFinalize =
+      this.interactiveDirty || this.character.hasPendingInteractivePreview();
+    this.interactiveDirty = false;
+    if (needsFinalize) {
+      void this.applyConfigWhenAssetsReady(true);
+    } else {
+      this.character.resetInteractiveSession();
+    }
   }
 
   /**
    * Load any style/wardrobe assets the latest config needs *before* syncing the
-   * character. Syncing first and then rebuilding once the new assets arrived ran
-   * the (expensive) garment-fit pass twice per randomize.
+   * character. Dispatches heavy MPFB2 L1 subdivision & MakeHuman garment
+   * clearance to the Web Worker so the main thread stays interactive.
    */
-  private async applyConfigWhenAssetsReady(): Promise<void> {
+  private async applyConfigWhenAssetsReady(forceAfterInteractive = false): Promise<void> {
     const token = ++this.syncToken;
     const config = this.currentConfig;
     const mod = getStyleModule(config.artStyle);
@@ -328,14 +500,123 @@ export class StudioViewportEngine {
     } catch {
       loadedNew = false;
     }
-    // A newer config arrived while we were loading: let that one sync.
-    if (this.disposed || token !== this.syncToken) return;
+    // A newer config arrived or user resumed dragging while loading: yield cleanly.
+    if (this.disposed || token !== this.syncToken || this.interactiveDragActive) return;
+
     const active = this.currentConfig;
-    if (loadedNew && this.hasRenderedBody) {
-      this.character.rebuildAll(active, this.currentViewport.wireframe);
-    } else {
-      this.character.syncConfig(active, this.currentViewport.wireframe, this.animTime);
+    let precomputedSubdivision:
+      | {
+          compactPositions: Float32Array;
+          renderPositions: Float32Array;
+          renderNormals: Float32Array;
+        }
+      | undefined;
+    let precomputedGarmentPass = undefined;
+
+    const work = this.character.analyzeHeavyWorkNeeded(
+      active,
+      this.currentViewport.wireframe,
+      forceAfterInteractive || loadedNew
+    );
+
+    if (
+      work.needsWorker &&
+      this.bakeWorker.isAvailable() &&
+      active.artStyle === 'mpfb2' &&
+      isMpfb2Ready(active.mpfb2.rigPreset)
+    ) {
+      const base = getMpfb2BaseMesh();
+      const subLevel: 0 | 1 = work.needsSubdivisionL1 ? 1 : 0;
+      const staticWeights = getMpfb2StaticSupportWeights(active, this.character.rig, subLevel);
+
+      // Compute L0 morph positions ONCE: when garments need posed clearance we use
+      // getBakedMpfb2Body(L0) for both positions and rest-pose bone placement;
+      // otherwise we skip all 50 bone projections completely.
+      let compactPositionsL0: Float32Array;
+      let fullPositions: Float32Array;
+      let savedPose: ReturnType<typeof captureRigPose> | null = null;
+      if (work.needsGarmentPass) {
+        savedPose = captureRigPose(this.character.rig);
+        const bakedL0 = getBakedMpfb2Body(active, undefined, { forceSubdivisionLevel: 0 });
+        compactPositionsL0 = bakedL0.compactPositions;
+        fullPositions = bakedL0.fullPositions;
+        placeMpfb2Rig(this.character.rig, bakedL0);
+        this.character.rig.root.updateMatrixWorld(true);
+      } else {
+        const fast = evaluateMpfb2CompactAndFullPositions(active, undefined, { skipRigBones: true });
+        compactPositionsL0 = fast.compactPositions;
+        fullPositions = fast.fullPositions;
+      }
+
+      let supportForWorker: Hm08BodySupport | null = null;
+      if (staticWeights) {
+        supportForWorker = {
+          fullPositions,
+          baseFullPositions: getMpfb2FullPositions(),
+          globalToCompact: base.globalToCompact,
+          globalCanonicalWeights: staticWeights.globalCanonicalWeights,
+          boneNames: staticWeights.boneNames,
+          bodySurface: {
+            positions: compactPositionsL0,
+            triangles: base.compactIndices,
+            compactWeights: staticWeights.compactWeights,
+            compactToGlobal: base.compactToGlobal,
+            subdivisionLevel: subLevel,
+          },
+        };
+      }
+
+      const workerPromise = this.bakeWorker.runFullBakePass({
+        config: active,
+        baseKey: `mpfb2-v${getMpfb2AssetVersion()}`,
+        base,
+        weightsKey: `${active.mpfb2.rigPreset}|sub${subLevel}|v${getMpfb2AssetVersion()}`,
+        support: supportForWorker,
+        compactPositionsL0,
+        fullPositions,
+        baseFullPositions: getMpfb2FullPositions(),
+        runSubdivisionL1: work.needsSubdivisionL1,
+        includeGarments: work.needsGarmentPass,
+        rig: work.needsGarmentPass ? this.character.rig : undefined,
+        totalGlobalVertices: base.totalGlobalVertices,
+      });
+
+      if (savedPose) {
+        restoreRigPose(this.character.rig, savedPose);
+      }
+
+      const workerOutput = await workerPromise;
+      if (this.disposed || token !== this.syncToken || this.interactiveDragActive) return;
+
+      if (workerOutput) {
+        precomputedSubdivision = workerOutput.subdivision;
+        precomputedGarmentPass = workerOutput.garmentPass;
+        this.perfMetrics.lastWorkerBakeMs = Math.round(workerOutput.elapsedMs * 100) / 100;
+        this.perfMetrics.lastWorkerPhases = workerOutput.phaseTimings ?? null;
+        this.perfMetrics.workerFinalizeCount++;
+      }
     }
+
+    if (this.disposed || token !== this.syncToken || this.interactiveDragActive) return;
+
+    if (loadedNew && this.hasRenderedBody && !precomputedSubdivision && !precomputedGarmentPass) {
+      this.character.rebuildAll(active, this.currentViewport.wireframe);
+      this.perfMetrics.syncRebuildCount++;
+    } else {
+      const rebuilt = this.character.syncConfig(
+        active,
+        this.currentViewport.wireframe,
+        this.animTime,
+        {
+          precomputedSubdivision,
+          precomputedGarmentPass,
+          forceSyncAfterInteractive: forceAfterInteractive || loadedNew,
+        }
+      );
+      if (rebuilt) this.perfMetrics.syncRebuildCount++;
+    }
+    this.syncBoneWeightOverridesLive(active);
+    this.refreshBoneWeightVisualization();
     this.evaluatePoseNow();
     this.emitStats();
     this.updateLoopState();
@@ -345,17 +626,133 @@ export class StudioViewportEngine {
     void this.ensureStyleAssets(active);
   }
 
-  public updateCharacter(config: CharacterConfig): void {
+  public updateCharacter(
+    config: CharacterConfig,
+    options?: { interactive?: boolean }
+  ): void {
+    const prev = this.currentConfig;
     this.currentConfig = config;
-    // Character rebuilds run expensive garment-fit solvers synchronously.
-    // Coalesce bursts of config updates (slider drags, queued input events)
-    // into a single trailing rebuild with the latest config.
-    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.syncBoneWeightOverridesLive(config);
+
+    const cls = classifyConfigChange(prev, config);
+    const isInteractive = Boolean(options?.interactive || this.interactiveDragActive);
+
+    // Zero-rebuild fast paths: execute immediately on the current tick without timer or worker
+    if (cls.poseOnly) {
+      this.character.rig.skeletonHelper.visible = config.rig.showSkeleton;
+      this.perfMetrics.fastPathSkipCount++;
+      this.evaluatePoseNow();
+      this.updateLoopState();
+      this.requestRender();
+      return;
+    }
+
+    if (cls.shaderUniformOnly) {
+      this.character.updateShaderUniformsFast(
+        config.shader,
+        this.animTime,
+        this.lightState
+      );
+      this.perfMetrics.fastPathSkipCount++;
+      this.requestRender();
+      return;
+    }
+
+    if (cls.skinRoughnessOnly) {
+      this.character.updateSkinRoughnessDirect(config.materials.skinRoughness);
+      this.perfMetrics.fastPathSkipCount++;
+      this.requestRender();
+      return;
+    }
+
+    if (cls.eyeColorOnly && this.character.updateEyeColorsDirect(config)) {
+      this.perfMetrics.fastPathSkipCount++;
+      this.requestRender();
+      return;
+    }
+
+    // Interactive drag path: rAF-coalesced GPU morph targets / Level-0 in-place preview (no 60ms delay!)
+    if (isInteractive) {
+      this.interactiveDirty = true;
+      if (this.syncTimer !== null) {
+        clearTimeout(this.syncTimer);
+        this.syncTimer = null;
+      }
+      if (this.interactiveRafId === null) {
+        this.interactiveRafId = requestAnimationFrame(() => {
+          this.interactiveRafId = null;
+          if (this.disposed) return;
+          const t0 = performance.now();
+          this.character.applyInteractivePreview(
+            this.currentConfig,
+            this.currentViewport.wireframe,
+            this.animTime
+          );
+          this.evaluatePoseNow();
+          this.perfMetrics.lastInteractiveMs =
+            Math.round((performance.now() - t0) * 100) / 100;
+          this.perfMetrics.interactivePreviewCount++;
+          if (!this.continuousRunning && !this.isSoftwareGl && !this.renderBusy) {
+            this.controls.update();
+            this.renderer.render(this.scene, this.activeCamera);
+          } else {
+            this.requestRender();
+          }
+        });
+      }
+      return;
+    }
+
+    if (cls.skinAppearanceOnly && this.character.updateMpfb2SkinAppearanceDirect(config)) {
+      this.perfMetrics.fastPathSkipCount++;
+      this.requestRender();
+      return;
+    }
+
+    // Discrete edit (preset, randomize, numeric entry, undo/redo): dispatch immediately to async Worker pipeline
+    if (this.syncTimer !== null) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
     this.syncTimer = setTimeout(() => {
       this.syncTimer = null;
-      if (this.disposed) return;
-      void this.applyConfigWhenAssetsReady();
-    }, 60);
+      if (this.disposed || this.interactiveDragActive) return;
+      void this.applyConfigWhenAssetsReady(false);
+    }, 16);
+    this.evaluatePoseNow();
+    this.updateLoopState();
+    this.requestRender();
+  }
+
+  private syncBoneWeightOverridesLive(config: CharacterConfig): void {
+    const sig = JSON.stringify(config.rig.boneWeightOverrides ?? {});
+    if (sig === this.lastWeightOverrideSig) return;
+    this.lastWeightOverrideSig = sig;
+    applyBoneWeightOverridesToTree(
+      this.character.rig.root,
+      this.character.rig.skeleton,
+      config.rig.boneWeightOverrides
+    );
+    if (this.boneWeightDebugState.enabled) {
+      this.refreshBoneWeightVisualization();
+    }
+  }
+
+  private refreshBoneWeightVisualization(): void {
+    this.lastBoneWeightStats = updateBoneWeightHeatmapOnTree(
+      this.character.rig.root,
+      this.character.rig.skeleton,
+      this.boneWeightDebugState
+    );
+  }
+
+  public setAnimationCheck(state: AnimationCheckState): void {
+    this.animationCheckState = {
+      enabled: state.enabled,
+      mode: state.mode,
+      regions: { ...state.regions },
+      showCollisionOverlay: Boolean(state.showCollisionOverlay),
+    };
     this.evaluatePoseNow();
     this.updateLoopState();
     if (!this.continuousRunning && !this.renderBusy) {
@@ -364,6 +761,33 @@ export class StudioViewportEngine {
     } else {
       this.requestRender();
     }
+  }
+
+  public setBoneWeightDebug(state: BoneWeightDebugState): BoneWeightGroupStats {
+    this.boneWeightDebugState = { ...state };
+    this.refreshBoneWeightVisualization();
+    if (!this.continuousRunning && !this.renderBusy) {
+      this.controls.update();
+      this.renderer.render(this.scene, this.activeCamera);
+    } else {
+      this.requestRender();
+    }
+    return this.lastBoneWeightStats;
+  }
+
+  public getBoneWeightStats(): BoneWeightGroupStats {
+    return this.lastBoneWeightStats;
+  }
+
+  public getIkTelemetry(): RigIkTelemetry {
+    const includeClothing = !this.currentConfig.rig.showBaseMesh;
+    const margin = this.currentConfig.rig.collisionMargin;
+    return measureRigIkTelemetry(
+      this.character.rig,
+      this.character.metrics,
+      includeClothing,
+      margin
+    );
   }
 
   public getCurrentConfig(): CharacterConfig {
@@ -498,8 +922,7 @@ export class StudioViewportEngine {
       stepHairMotion(this.motionState, target.x, target.z, 1 / 60);
     }
     this.evaluatePoseNow(0);
-    updateShaderUniformsOnTree(
-      this.character.rig.root,
+    this.character.updateShaderUniformsFast(
       this.currentConfig.shader,
       this.animTime,
       this.lightState
@@ -512,7 +935,7 @@ export class StudioViewportEngine {
     this.continuousRunning = false;
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
-    updateBlinkLids(this.character.rig.root, this.currentConfig, Math.max(0, timeSec), true);
+    this.character.updateBlinkLidsFast(this.currentConfig, Math.max(0, timeSec), true);
     this.character.rig.root.updateMatrixWorld(true);
     this.renderer.render(this.scene, this.activeCamera);
   }
@@ -735,8 +1158,16 @@ export class StudioViewportEngine {
 
   private evaluatePoseNow(motionDt = 1 / 60): void {
     const r = this.currentConfig.rig;
-    const gripLeft = r.gripLeft > 1e-4 ? r.gripLeft : undefined;
-    const gripRight = r.gripRight > 1e-4 ? r.gripRight : undefined;
+    const isProceduralPlaying = !r.externalClipId && r.isPlaying && r.animation !== 'none';
+    // During procedural animations, let the animation's expressive finger grip (fists for combat,
+    // open palm for wave) show unless the user moved the grip slider away from the neutral default (0.14).
+    const DEFAULT_NEUTRAL_GRIP = 0.14;
+    const gripLeft = isProceduralPlaying
+      ? Math.abs(r.gripLeft - DEFAULT_NEUTRAL_GRIP) > 1e-3 ? r.gripLeft : undefined
+      : r.gripLeft > 1e-4 ? r.gripLeft : undefined;
+    const gripRight = isProceduralPlaying
+      ? Math.abs(r.gripRight - DEFAULT_NEUTRAL_GRIP) > 1e-3 ? r.gripRight : undefined
+      : r.gripRight > 1e-4 ? r.gripRight : undefined;
     const bvhPose =
       !r.externalClipId &&
       (!r.isPlaying || r.animation === 'none') &&
@@ -754,6 +1185,12 @@ export class StudioViewportEngine {
       if (gripLeft !== undefined || gripRight !== undefined) {
         applyHandGrip(this.character.rig, r.gripLeft, r.gripRight);
       }
+      resolvePoseCollisions(
+        this.character.rig,
+        this.character.metrics,
+        getPoseCollisionSettings(this.currentConfig, this.character.rig, this.poseObstacles)
+      );
+      updateRigTwist(this.character.rig, false, 0);
       this.character.rig.root.updateMatrixWorld(true);
     } else {
       evaluateRigPose(
@@ -772,6 +1209,11 @@ export class StudioViewportEngine {
           collision: getPoseCollisionSettings(this.currentConfig, this.character.rig, this.poseObstacles),
           externalClipId: r.externalClipId ?? undefined,
           externalRootMotion: r.externalRootMotion,
+          ikEnabled: r.ikEnabled,
+          footLocking: r.footLocking,
+          bendyStrength: r.bendyStrength,
+          lookAtStrength: r.lookAtStrength,
+          animationCheck: this.animationCheckState,
         }
       );
     }
@@ -783,9 +1225,23 @@ export class StudioViewportEngine {
       this.animTime,
       motionDt
     );
-    updateRegisteredClothCollisions(this.character.rig.root, this.character.rig, this.character.metrics);
-    updateBlinkLids(this.character.rig.root, this.currentConfig, this.animTime);
+    this.character.updateClothCollisionsFast();
+    this.character.updateBlinkLidsFast(this.currentConfig, this.animTime);
     this.character.rig.root.updateMatrixWorld(true);
+
+    const showOverlay =
+      Boolean(this.animationCheckState.enabled && this.animationCheckState.showCollisionOverlay) &&
+      !this.character.metrics.voxel;
+    this.collisionOverlay.setVisible(showOverlay);
+    if (showOverlay) {
+      const validation = measureTorsoUpperLimbValidation(
+        this.character.rig,
+        this.character.metrics,
+        !this.currentConfig.rig.showBaseMesh,
+        this.currentConfig.rig.collisionMargin
+      );
+      this.collisionOverlay.update(validation.overlay);
+    }
   }
 
   private needsContinuousLoop(): boolean {
@@ -793,7 +1249,9 @@ export class StudioViewportEngine {
     const clipInfo = r.externalClipId ? getCinevvaClipInfo(r.externalClipId) : undefined;
     const playingExternal = Boolean(r.externalClipId) && r.isPlaying && clipInfo?.kind !== 'pose';
     const playingBuiltin = !r.externalClipId && r.isPlaying && r.animation !== 'none';
-    const playingAnim = playingExternal || playingBuiltin;
+    const playingCheckCalibrate =
+      isAnimationCheckActive(this.animationCheckState) && this.animationCheckState.mode === 'calibrate';
+    const playingAnim = playingExternal || playingBuiltin || playingCheckCalibrate;
     const rotating = !this.isSoftwareGl && this.currentViewport.autoRotate;
     const ps1Jitter =
       this.currentConfig.shader.activeShader === 'retro_ps1' &&
@@ -842,8 +1300,7 @@ export class StudioViewportEngine {
       this.lastTickMs = now;
       this.animTime += dt * this.currentConfig.rig.animationSpeed;
       this.evaluatePoseNow(dt);
-      updateShaderUniformsOnTree(
-        this.character.rig.root,
+      this.character.updateShaderUniformsFast(
         this.currentConfig.shader,
         this.animTime,
         this.lightState
@@ -984,12 +1441,27 @@ export class StudioViewportEngine {
   public dispose(): void {
     this.disposed = true;
     this.continuousRunning = false;
+    if (this.syncTimer !== null) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+    if (this.workerPrewarmTimer !== null) {
+      clearTimeout(this.workerPrewarmTimer);
+      this.workerPrewarmTimer = null;
+    }
+    if (this.interactiveRafId !== null) {
+      cancelAnimationFrame(this.interactiveRafId);
+      this.interactiveRafId = null;
+    }
+    this.bakeWorker.dispose();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.controls.dispose();
+    clearBoneWeightHeatmapMaterials(this.character.rig.root);
+    this.collisionOverlay.dispose();
     this.character.dispose();
     disposeObject3D(this.contactShadow);
     disposeObject3D(this.shadowCatcher);

@@ -42,7 +42,7 @@ export const MPFB2_RULES: StyleRules = {
   restoreHiResOnLeaveRetro: true,
   blocky: false,
   showWardrobe: false,
-  poseCollision: false,
+  poseCollision: true,
   headShapePool: () => ['oval', 'round', 'square', 'diamond', 'heart', 'rectangle', 'triangle'],
   eyeStylePool: () => ['expressive', 'minimal', 'determined'],
   eyebrowStylePool: (gender) =>
@@ -64,7 +64,7 @@ export const LOWPOLYRES_RULES: StyleRules = {
   restoreHiResOnLeaveRetro: true,
   blocky: false,
   showWardrobe: false,
-  poseCollision: false,
+  poseCollision: true,
   headShapePool: () => ['oval'],
   eyeStylePool: () => ['expressive', 'minimal', 'determined'],
   eyebrowStylePool: (gender) =>

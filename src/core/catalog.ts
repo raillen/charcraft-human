@@ -1,8 +1,11 @@
 import {
+  AnimationCheckState,
   ArtStyleId,
   AssetCategoryId,
   BackAccessoryId,
   BeltStyleId,
+  BoneWeightAdjustment,
+  BoneWeightDebugState,
   BottomStyleId,
   CharacterConfig,
   CharacterPreset,
@@ -832,12 +835,18 @@ export const DEFAULT_CHARACTER_CONFIG: CharacterConfig = {
       externalRootMotion: 'in-place',
       animationSpeed: 1.0,
       isPlaying: true,
+      ikEnabled: true,
+      footLocking: true,
+      bendyStrength: 0.65,
+      lookAtStrength: 0.6,
       showSkeleton: false,
       showBaseMesh: false,
       preventIntersections: true,
+      collisionMargin: 0.012,
       gripLeft: 0.14,
       gripRight: 0.14,
       customJoints: { ...DEFAULT_CUSTOM_JOINTS },
+      boneWeightOverrides: {},
     },
     mpfb2: { ...DEFAULT_MPFB2_PARAMS },
     mhpacks: {
@@ -847,6 +856,31 @@ export const DEFAULT_CHARACTER_CONFIG: CharacterConfig = {
       morphTargets: {},
     },
   };
+
+export const DEFAULT_ANIMATION_CHECK_STATE: AnimationCheckState = {
+  enabled: false,
+  mode: 'calibrate',
+  regions: {
+    headNeck: true,
+    torso: false,
+    arms: false,
+    hands: false,
+    legs: false,
+    feet: false,
+  },
+};
+
+export const DEFAULT_BONE_WEIGHT_ADJUSTMENT: BoneWeightAdjustment = {
+  gain: 1.0,
+  smooth: 0,
+  contrast: 1.0,
+};
+
+export const DEFAULT_BONE_WEIGHT_DEBUG_STATE: BoneWeightDebugState = {
+  enabled: false,
+  selectedGroup: 'spine',
+  side: 'both',
+};
 
 export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   projection: 'perspective',

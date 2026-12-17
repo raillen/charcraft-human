@@ -39,6 +39,7 @@ export interface StudioTestHarness {
   getConfig(): CharacterConfig;
   getViewport(): ViewportSettings;
   getRendererInfo(): ReturnType<StudioViewportEngine['getRendererInfo']> | null;
+  getPerformanceMetrics(): ReturnType<StudioViewportEngine['getPerformanceMetrics']> | null;
   inspectRig(): ReturnType<StudioViewportEngine['inspectRig']>;
   loadConfig(
     config: CharacterConfig,
@@ -169,6 +170,7 @@ export function createStudioTestHarness(context: HarnessContext): StudioTestHarn
     getConfig: getLiveConfig,
     getViewport: () => context.getViewport(),
     getRendererInfo: () => context.getEngine()?.getRendererInfo() ?? null,
+    getPerformanceMetrics: () => context.getEngine()?.getPerformanceMetrics() ?? null,
     inspectRig: () => context.getEngine()?.inspectRig() ?? [],
     loadConfig,
     loadSeed: (seed, camera = 'threeQuarter') =>

@@ -81,8 +81,17 @@ const BODY_OCCLUDING_SLOTS = new Set<MhPackSlotId>([
   'gloves',
 ]);
 
+export interface MhPackGarmentMorphMeta {
+  meshId: string;
+  binding: MhcloBindingData;
+  renderToCompact: Int32Array;
+  midpointParents?: Int32Array;
+  compactTriangles: Uint32Array;
+}
+
 export interface MhPackPreparedPass {
   geometriesById: Map<string, THREE.BufferGeometry>;
+  morphMetaById?: Map<string, MhPackGarmentMorphMeta>;
   deletedGlobalVerts: Uint8Array | null;
 }
 
@@ -138,6 +147,12 @@ function buildBufferGeometryFromCompactState(
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
   geo.setIndex(new THREE.BufferAttribute(filteredIndices, 1));
+  const vertCount = renderPos.length / 3;
+  geo.morphTargetsRelative = true;
+  geo.morphAttributes.position = [
+    new THREE.BufferAttribute(new Float32Array(vertCount * 3), 3),
+    new THREE.BufferAttribute(new Float32Array(vertCount * 3), 3),
+  ];
   return geo;
 }
 
@@ -158,7 +173,8 @@ function fitGarmentState(
   const initialPos = evaluateMhcloCompactPositions(
     binding,
     support.fullPositions,
-    subdivisionDelta
+    subdivisionDelta,
+    support.baseFullPositions
   );
   const initialMaps = computeMhcloCompactWeightMaps(binding, support.globalCanonicalWeights);
   if (!mhSlot || !bodyAccel) {
@@ -215,7 +231,8 @@ function buildSkinnedAssetGeometry(
   const compactPos = evaluateMhcloCompactPositions(
     binding,
     support.fullPositions,
-    subdivisionDelta
+    subdivisionDelta,
+    support.baseFullPositions
   );
   const { skinIndex, skinWeight } = interpolateMhcloSkinWeights(
     binding,
@@ -238,13 +255,14 @@ export function prepareMhPackGarmentPass(
   rig?: HumanoidRig
 ): MhPackPreparedPass {
   const geometriesById = new Map<string, THREE.BufferGeometry>();
+  const morphMetaById = new Map<string, MhPackGarmentMorphMeta>();
   if (!config.mhpacks.enabled) {
-    return { geometriesById, deletedGlobalVerts: null };
+    return { geometriesById, morphMetaById, deletedGlobalVerts: null };
   }
 
   const selections = collectActiveMhPackMeshes(config);
   if (selections.length === 0) {
-    return { geometriesById, deletedGlobalVerts: null };
+    return { geometriesById, morphMetaById, deletedGlobalVerts: null };
   }
 
   const bodyAccel = support.bodySurface
@@ -378,6 +396,13 @@ export function prepareMhPackGarmentPass(
         layer.hiddenCompactVerts
       )
     );
+    morphMetaById.set(layer.meshId, {
+      meshId: layer.meshId,
+      binding: layer.binding,
+      renderToCompact: obj.renderToCompact,
+      midpointParents: obj.midpointParents,
+      compactTriangles: obj.compactTriangles,
+    });
   }
 
   let deletedGlobalVerts: Uint8Array | null = null;
@@ -404,7 +429,7 @@ export function prepareMhPackGarmentPass(
     }
   }
 
-  return { geometriesById, deletedGlobalVerts };
+  return { geometriesById, morphMetaById, deletedGlobalVerts };
 }
 
 /**
@@ -421,6 +446,10 @@ const GARMENT_LAYER_RANK: Partial<Record<MhPackSlotId, number>> = {
   top: 3,
   dress: 3,
   suit: 3,
+  hat: 3,
+  eyewear: 4,
+  facewear: 4,
+  accessory: 4,
 };
 
 function createMaterialFromMhPack(
@@ -641,8 +670,14 @@ export function filterBodyIndicesByDeletedVerts(
     }
   }
 
-  const kept: number[] = [];
-  for (let i = 0; i < indices.length; i += 3) {
+  const triCount = Math.floor(indices.length / 3);
+  const hidden = new Uint8Array(triCount);
+  let maxCompactIdx = 0;
+  for (let i = 0; i < renderToCompact.length; i++) {
+    if (renderToCompact[i] > maxCompactIdx) maxCompactIdx = renderToCompact[i];
+  }
+  for (let t = 0; t < triCount; t++) {
+    const i = t * 3;
     const r0 = indices[i];
     const r1 = indices[i + 1];
     const r2 = indices[i + 2];
@@ -652,15 +687,52 @@ export function filterBodyIndicesByDeletedVerts(
     const g0 = c0 >= 0 && c0 < compactToGlobal.length ? compactToGlobal[c0] : -1;
     const g1 = c1 >= 0 && c1 < compactToGlobal.length ? compactToGlobal[c1] : -1;
     const g2 = c2 >= 0 && c2 < compactToGlobal.length ? compactToGlobal[c2] : -1;
-    const allHidden =
+    if (
       g0 >= 0 &&
       g1 >= 0 &&
       g2 >= 0 &&
       deletedGlobal[g0] === 1 &&
       deletedGlobal[g1] === 1 &&
-      deletedGlobal[g2] === 1;
-    if (allHidden) continue;
-    kept.push(r0, r1, r2);
+      deletedGlobal[g2] === 1
+    ) {
+      hidden[t] = 1;
+    }
+  }
+
+  // Keep a 1-ring visible skin border inside every garment opening (collar, cuff, hem)
+  // matching L1 computeHiddenBodyQuads so coarse L0 triangles never punch see-through gaps.
+  if (OCCLUSION_EROSION_RINGS > 0 && triCount > 0) {
+    const exposed = new Uint8Array(maxCompactIdx + 1);
+    for (let r = 0; r < OCCLUSION_EROSION_RINGS; r++) {
+      exposed.fill(0);
+      for (let t = 0; t < triCount; t++) {
+        if (hidden[t]) continue;
+        const i = t * 3;
+        const c0 = renderToCompact[indices[i]];
+        const c1 = renderToCompact[indices[i + 1]];
+        const c2 = renderToCompact[indices[i + 2]];
+        if (c0 >= 0) exposed[c0] = 1;
+        if (c1 >= 0) exposed[c1] = 1;
+        if (c2 >= 0) exposed[c2] = 1;
+      }
+      for (let t = 0; t < triCount; t++) {
+        if (!hidden[t]) continue;
+        const i = t * 3;
+        const c0 = renderToCompact[indices[i]];
+        const c1 = renderToCompact[indices[i + 1]];
+        const c2 = renderToCompact[indices[i + 2]];
+        if ((c0 >= 0 && exposed[c0]) || (c1 >= 0 && exposed[c1]) || (c2 >= 0 && exposed[c2])) {
+          hidden[t] = 0;
+        }
+      }
+    }
+  }
+
+  const kept: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    if (hidden[t]) continue;
+    const i = t * 3;
+    kept.push(indices[i], indices[i + 1], indices[i + 2]);
   }
   return new Uint32Array(kept);
 }
@@ -814,7 +886,9 @@ function buildSelectionMesh(
 ): THREE.SkinnedMesh | null {
   const { mesh: meta, material } = selection;
   const preparedGeo = preparedPass?.geometriesById.get(meta.id);
+  const preparedMeta = preparedPass?.morphMetaById?.get(meta.id);
   let geo: THREE.BufferGeometry | undefined = preparedGeo;
+  let morphMeta = preparedMeta;
 
   if (!geo) {
     const obj = getLoadedMhPackObj(meta.obj);
@@ -823,6 +897,13 @@ function buildSelectionMesh(
       return null;
     }
     geo = buildSkinnedAssetGeometry(obj, binding, support, meta, fallbackAccel);
+    morphMeta = {
+      meshId: meta.id,
+      binding,
+      renderToCompact: obj.renderToCompact,
+      midpointParents: obj.midpointParents,
+      compactTriangles: obj.compactTriangles,
+    };
   }
 
   const threeMat = createMaterialFromMhPack(
@@ -836,6 +917,9 @@ function buildSelectionMesh(
   skinned.castShadow = meta.slot !== 'eyelashes' && meta.slot !== 'eyebrows';
   skinned.receiveShadow = true;
   skinned.frustumCulled = false;
+  if (morphMeta) {
+    skinned.userData.mhcloMorphMeta = morphMeta;
+  }
   skinned.bind(ctx.rig.skeleton, new THREE.Matrix4());
   return skinned;
 }

@@ -223,7 +223,16 @@ export function createMakeHumanSkinTexture(
 
           // 3. Soft anatomical contour shading (clavicles, pectoral/bust under-shadow, abs, back groove)
           const aoNeckHollow = gauss(y, 0.835, 0.014) * gauss(absX, 0.016, 0.024) * (z > 0.015 ? 1 : 0);
-          const pecShadow = gauss(y, 0.708, 0.018) * gauss(absX, 0.045, 0.035) * (z > 0.04 ? 1 : 0);
+          // Avoid painting curved breast-like shadows under male pectorals at default definition;
+          // only apply delicate flat pectoral contour when athletic definition is clearly raised.
+          const pecLineY = isFem ? 0.708 : 0.716;
+          const pecLineStrength = isFem
+            ? 0.025 + defStrength * 0.055
+            : Math.max(0, defStrength - 0.36) * 0.075;
+          const pecShadow =
+            gauss(y, pecLineY, isFem ? 0.017 : 0.013) *
+            gauss(absX, 0.048, isFem ? 0.035 : 0.042) *
+            (z > 0.04 ? 1 : 0);
           const lineaAlba = gauss(y, 0.61, 0.07) * gauss(absX, 0, 0.008) * (z > 0.04 ? 1 : 0);
           const spineFurrow = gauss(y, 0.66, 0.11) * gauss(absX, 0, 0.014) * (z < -0.02 ? 1 : 0);
           const abGrid = (
@@ -231,11 +240,11 @@ export function createMakeHumanSkinTexture(
           ) * gauss(absX, 0.018, 0.014) * (z > 0.04 ? 1 : 0);
 
           const contourDark = clamp(
-            aoNeckHollow * (0.06 + defStrength * 0.08) +
-            pecShadow * (0.05 + defStrength * 0.09) +
-            lineaAlba * defStrength * 0.07 +
-            spineFurrow * (0.05 + defStrength * 0.07) +
-            abGrid * defStrength * 0.045,
+            aoNeckHollow * (0.045 + defStrength * 0.07) +
+            pecShadow * pecLineStrength +
+            lineaAlba * defStrength * 0.065 +
+            spineFurrow * (0.045 + defStrength * 0.065) +
+            abGrid * defStrength * 0.042,
             0,
             0.22
           );

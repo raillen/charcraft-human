@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Lock, LockOpen } from '@phosphor-icons/react';
+import { useInteractiveDrag } from '../../context/InteractiveDragContext';
 
 interface ColorFieldProps {
   label: string;
@@ -18,6 +19,57 @@ export const ColorField: React.FC<ColorFieldProps> = ({
   onToggleLock,
   onChange,
 }) => {
+  const { beginDrag, endDrag } = useInteractiveDrag();
+  const pickingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const pendingHexRef = useRef<string | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const flushAndEnd = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingHexRef.current !== null) {
+      const hex = pendingHexRef.current;
+      pendingHexRef.current = null;
+      onChangeRef.current(hex);
+    }
+    if (pickingRef.current) {
+      pickingRef.current = false;
+      endDrag();
+    }
+  }, [endDrag]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (pickingRef.current) {
+        pickingRef.current = false;
+        endDrag();
+      }
+    };
+  }, [endDrag]);
+
+  const handleColorInput = (hex: string) => {
+    if (!pickingRef.current) {
+      pickingRef.current = true;
+      beginDrag();
+    }
+    pendingHexRef.current = hex;
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (pendingHexRef.current !== null) {
+          const next = pendingHexRef.current;
+          pendingHexRef.current = null;
+          onChangeRef.current(next);
+        }
+      });
+    }
+  };
+
   return (
     <div data-focus-label={label} className="space-y-1.5 py-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -28,7 +80,14 @@ export const ColorField: React.FC<ColorFieldProps> = ({
               type="color"
               aria-label={label}
               value={value}
-              onChange={(e) => onChange(e.target.value)}
+              onFocus={() => {
+                if (!pickingRef.current) {
+                  pickingRef.current = true;
+                  beginDrag();
+                }
+              }}
+              onChange={(e) => handleColorInput(e.target.value)}
+              onBlur={flushAndEnd}
               className="w-4 h-4 border-0 bg-transparent cursor-pointer p-0"
             />
             <span className="font-mono-num text-[10.5px] uppercase text-[#475569] dark:text-[#CBD5E1]">

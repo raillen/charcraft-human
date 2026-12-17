@@ -51,7 +51,12 @@ async function fetchTargetText(relativePath: string): Promise<string | null> {
 }
 
 async function loadGrayChannel(url: string, targetSize: number): Promise<Uint8Array> {
-  const response = await fetch(url);
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    return new Uint8Array(targetSize * targetSize);
+  }
   if (!response.ok) {
     return new Uint8Array(targetSize * targetSize);
   }

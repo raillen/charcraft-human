@@ -57,8 +57,57 @@ export function stepHairMotion(state: MotionState, targetX: number, targetZ: num
 /** Deterministic pose target for the damped follow-through simulation. */
 export function hairMotionTarget(config: CharacterConfig, time: number): { x: number; z: number } {
   const animation = config.rig.isPlaying ? config.rig.animation : 'none';
-  const speed = animation === 'run' ? 9.2 : animation === 'walk' ? 5.4 : 2.2;
-  const amplitude = animation === 'run' ? 0.18 : animation === 'walk' ? 0.1 : animation === 'idle' ? 0.025 : 0;
+  let speed = 2.2;
+  let amplitude = 0;
+  switch (animation) {
+    case 'run':
+      speed = 9.5;
+      amplitude = 0.18;
+      break;
+    case 'jog':
+      speed = 7.8;
+      amplitude = 0.13;
+      break;
+    case 'walk':
+      speed = 5.6;
+      amplitude = 0.1;
+      break;
+    case 'sneak':
+      speed = 4.3;
+      amplitude = 0.06;
+      break;
+    case 'jump':
+    case 'celebrate':
+      speed = 4.6;
+      amplitude = 0.16;
+      break;
+    case 'punch_combo':
+    case 'kick':
+      speed = 6.2;
+      amplitude = 0.15;
+      break;
+    case 'dance_groove':
+      speed = 7.8;
+      amplitude = 0.14;
+      break;
+    case 'combat_idle':
+      speed = 3.5;
+      amplitude = 0.05;
+      break;
+    case 'wave':
+    case 'stretch':
+    case 'look_around':
+    case 'crouch_idle':
+      speed = 2.4;
+      amplitude = 0.035;
+      break;
+    case 'idle':
+      speed = 2.0;
+      amplitude = 0.025;
+      break;
+    default:
+      amplitude = 0;
+  }
   return {
     x: Math.sin(time * speed - 0.5) * amplitude,
     z: Math.cos(time * speed * 0.5) * amplitude * 0.45,

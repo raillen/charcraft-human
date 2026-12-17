@@ -301,7 +301,10 @@ export function bakeBody(config: CharacterConfig, statureOverride?: number): Bak
     base.compactToGlobal,
     preSculptJoints,
     weightMaps,
-    config
+    config,
+    getFullPositions(),
+    base.map,
+    base.compactIndices
   );
 
   // Measure final actual stature after segment/head sculpting

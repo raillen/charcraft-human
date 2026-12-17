@@ -623,11 +623,16 @@ export async function exportCharacterAsset(params: {
           rig,
           metrics,
           {
-            gripLeft: config.rig.gripLeft > 1e-4 ? config.rig.gripLeft : undefined,
-            gripRight: config.rig.gripRight > 1e-4 ? config.rig.gripRight : undefined,
+            gripLeft: Math.abs(config.rig.gripLeft - 0.14) > 1e-3 ? config.rig.gripLeft : undefined,
+            gripRight: Math.abs(config.rig.gripRight - 0.14) > 1e-3 ? config.rig.gripRight : undefined,
             collision: getPoseCollisionSettings(config, rig),
             externalClipId: config.rig.externalClipId ?? undefined,
             externalRootMotion: config.rig.externalRootMotion,
+            ikEnabled: config.rig.ikEnabled,
+            footLocking: config.rig.footLocking,
+            bendyStrength: config.rig.bendyStrength,
+            lookAtStrength: config.rig.lookAtStrength,
+            activeAnimation: config.rig.animation,
           },
           config.body.posture,
           getExtraArmOutward(config)

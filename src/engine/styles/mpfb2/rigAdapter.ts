@@ -43,7 +43,7 @@ const MIXAMO_DIGITS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const;
 const RIG_ROLE_TABLE: Record<Mpfb2RigPreset, CanonicalRoleBoneNames> = {
   default: {
     spine: 'spine05',
-    chest: 'spine01',
+    chest: 'spine02',
     neck: 'neck01',
     head: 'head',
     hipL: 'upperleg01.L',
@@ -173,6 +173,21 @@ function resolveJointLocator(
 }
 
 /**
+ * Evaluates a single MPFB2 bone's head position directly on `fullPositions`
+ * without resolving all 50+ skeleton bones (used for fast morph normalization).
+ */
+export function resolveMpfb2SingleBoneHead(
+  rigDef: Mpfb2RigDefinition,
+  boneName: string,
+  fullPositions: Float32Array,
+  vertexGroups: Mpfb2VertexGroups
+): [number, number, number] | undefined {
+  const spec = rigDef[boneName];
+  if (!spec) return undefined;
+  return resolveJointLocator(spec.head, fullPositions, vertexGroups);
+}
+
+/**
  * Evaluates every MPFB2 bone's [head, tail] positions directly on the morphed
  * `fullPositions` vertex buffer using MPFB2's CUBE, VERTEX, and MEAN strategies.
  */
@@ -199,17 +214,6 @@ function makeBoneBasisYDown(downDir: THREE.Vector3, xHint: THREE.Vector3 = WORLD
   }
   zAxis.normalize();
   const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-}
-
-function makeBoneBasisYUp(upDir: THREE.Vector3, zHint: THREE.Vector3 = WORLD_Z): THREE.Quaternion {
-  const yAxis = upDir.clone().normalize();
-  const xAxis = new THREE.Vector3().crossVectors(yAxis, zHint);
-  if (xAxis.lengthSq() < 1e-6) {
-    xAxis.crossVectors(yAxis, WORLD_X);
-  }
-  xAxis.normalize();
-  const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
 }
 
@@ -249,10 +253,9 @@ export function placeMpfb2Rig(rig: HumanoidRig, baked: Mpfb2BakedBody): void {
   const rightHip = headVec(roles.hipR, [-baked.hipOffsetX, baked.hipY, 0]);
   const pelvis = leftHip.clone().add(rightHip).multiplyScalar(0.5);
   const spinePos = headVec(roles.spine, [0, baked.hipY, pelvis.z]);
-  const chestPos = headVec(roles.chest, [0, baked.shoulderY * 0.92, pelvis.z]);
+  const chestPos = headVec(roles.chest, [0, baked.shoulderY * 0.8, pelvis.z]);
   const neckPos = headVec(roles.neck, [0, baked.neckY, pelvis.z]);
   const headPos = headVec(roles.head, [0, baked.headBaseY, 0]);
-  const headTip = tailVec(roles.head, [0, baked.height, 0]);
 
   source.set(rig.hips, pelvis);
   canonical.set(rig.hips, pelvis.clone());
@@ -265,18 +268,14 @@ export function placeMpfb2Rig(rig: HumanoidRig, baked: Mpfb2BakedBody): void {
   source.set(rig.head, headPos);
   canonical.set(rig.head, headPos.clone());
 
-  if (chestPos.distanceToSquared(spinePos) > 1e-8) {
-    sourceRotations.set(rig.spine, makeBoneBasisYUp(chestPos.clone().sub(spinePos)));
-  }
-  if (neckPos.distanceToSquared(chestPos) > 1e-8) {
-    sourceRotations.set(rig.chest, makeBoneBasisYUp(neckPos.clone().sub(chestPos)));
-  }
-  if (headPos.distanceToSquared(neckPos) > 1e-8) {
-    sourceRotations.set(rig.neck, makeBoneBasisYUp(headPos.clone().sub(neckPos)));
-  }
-  if (headTip.distanceToSquared(headPos) > 1e-8) {
-    sourceRotations.set(rig.head, makeBoneBasisYUp(headTip.clone().sub(headPos)));
-  }
+  // Axial torso joints already sit at their exact sculpted MPFB2 positions (canonical === source).
+  // Keeping identity bind orientations preserves the natural upright MakeHuman spine with zero
+  // rest-pose counter-rotation (previously tilting spine/chest/neck/head caused a hunched S-kink).
+  sourceRotations.set(rig.hips, new THREE.Quaternion());
+  sourceRotations.set(rig.spine, new THREE.Quaternion());
+  sourceRotations.set(rig.chest, new THREE.Quaternion());
+  sourceRotations.set(rig.neck, new THREE.Quaternion());
+  sourceRotations.set(rig.head, new THREE.Quaternion());
 
   const down = new THREE.Vector3(0, -1, 0);
   const fingerAxisStart = rig.allBones.length - rig.fingerAxes.length;

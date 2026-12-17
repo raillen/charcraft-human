@@ -24,6 +24,7 @@ import {
   VideoCamera,
 } from '@phosphor-icons/react';
 import { getCinevvaClipInfo } from '../engine/animation/cinevva';
+import { PROCEDURAL_ANIMATION_CATALOG } from '../engine/animation/procedural';
 import { useCinevvaCatalog } from '../hooks/useCinevvaCatalog';
 import { SHADER_CATALOG } from '../core/catalog';
 import { resolveCharacterDna } from '../core/prng';
@@ -92,11 +93,7 @@ const LIGHTING_OPTIONS: Array<{ id: LightingPresetId; label: string }> = [
 ];
 
 const ANIMATION_OPTIONS: Array<{ id: AnimationId; label: string }> = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'walk', label: 'Caminhada' },
-  { id: 'run', label: 'Corrida' },
-  { id: 'wave', label: 'Saudação' },
-  { id: 'jump', label: 'Salto' },
+  ...PROCEDURAL_ANIMATION_CATALOG.map((clip) => ({ id: clip.id as AnimationId, label: clip.shortLabel })),
   { id: 'none', label: 'Nenhuma' },
 ];
 
@@ -119,7 +116,7 @@ function dispatchCanvasZoom(direction: 1 | -1): void {
   );
 }
 
-export const ViewportOverlay: React.FC<ViewportOverlayProps> = ({
+export const ViewportOverlay: React.FC<ViewportOverlayProps> = React.memo(({
   viewport,
   onUpdateViewport,
   activeShader,
@@ -567,4 +564,4 @@ export const ViewportOverlay: React.FC<ViewportOverlayProps> = ({
       </div>
     </>
   );
-};
+});

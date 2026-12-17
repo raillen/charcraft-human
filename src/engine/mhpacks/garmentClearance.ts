@@ -59,6 +59,8 @@ export interface FittedGarmentLayer {
   hiddenCompactVerts?: Uint8Array;
   /** Surface-transferred canonical bone weight maps populated before posed clearance. */
   weightMaps?: Array<Map<number, number>>;
+  /** Optional cached per-vertex neighbor list to avoid repeated adjacency rebuilds. */
+  adjacency?: Int32Array[];
 }
 
 const OCCLUDABLE_SLOTS = new Set<MhPackSlotId>([
@@ -85,14 +87,15 @@ const CLEARANCE_BY_SLOT: Partial<Record<MhPackSlotId, number>> = {
 };
 
 /**
- * Computes welded smooth unit vertex normals directly on a compact indexed triangle mesh.
+ * Computes welded smooth unit vertex normals in place into `outNormals` (zero allocation).
  */
-export function computeCompactSmoothNormals(
+export function computeCompactSmoothNormalsInto(
   positions: Float32Array,
-  triangles: Uint32Array
-): Float32Array {
+  triangles: Uint32Array,
+  outNormals: Float32Array
+): void {
   const vCount = positions.length / 3;
-  const normals = new Float32Array(vCount * 3);
+  outNormals.fill(0);
 
   for (let i = 0; i < triangles.length; i += 3) {
     const a = triangles[i] * 3;
@@ -110,36 +113,47 @@ export function computeCompactSmoothNormals(
     const ny = abz * acx - abx * acz;
     const nz = abx * acy - aby * acx;
 
-    normals[a] += nx;
-    normals[a + 1] += ny;
-    normals[a + 2] += nz;
-    normals[b] += nx;
-    normals[b + 1] += ny;
-    normals[b + 2] += nz;
-    normals[c] += nx;
-    normals[c + 1] += ny;
-    normals[c + 2] += nz;
+    outNormals[a] += nx;
+    outNormals[a + 1] += ny;
+    outNormals[a + 2] += nz;
+    outNormals[b] += nx;
+    outNormals[b + 1] += ny;
+    outNormals[b + 2] += nz;
+    outNormals[c] += nx;
+    outNormals[c + 1] += ny;
+    outNormals[c + 2] += nz;
   }
 
   for (let vi = 0; vi < vCount; vi++) {
     const o = vi * 3;
-    const x = normals[o];
-    const y = normals[o + 1];
-    const z = normals[o + 2];
-    const len = Math.hypot(x, y, z);
-    if (len > 1e-8) {
-      normals[o] = x / len;
-      normals[o + 1] = y / len;
-      normals[o + 2] = z / len;
+    const x = outNormals[o];
+    const y = outNormals[o + 1];
+    const z = outNormals[o + 2];
+    const lenSq = x * x + y * y + z * z;
+    if (lenSq > 1e-16) {
+      const inv = 1 / Math.sqrt(lenSq);
+      outNormals[o] = x * inv;
+      outNormals[o + 1] = y * inv;
+      outNormals[o + 2] = z * inv;
     } else {
-      normals[o + 1] = 1;
+      outNormals[o + 1] = 1;
     }
   }
+}
 
+/**
+ * Computes welded smooth unit vertex normals directly on a compact indexed triangle mesh.
+ */
+export function computeCompactSmoothNormals(
+  positions: Float32Array,
+  triangles: Uint32Array
+): Float32Array {
+  const normals = new Float32Array(positions.length);
+  computeCompactSmoothNormalsInto(positions, triangles, normals);
   return normals;
 }
 
-function detectBoundaryVertices(
+export function detectBoundaryVertices(
   positions: Float32Array,
   triangles: Uint32Array
 ): {
@@ -273,7 +287,8 @@ function detectBoundaryVertices(
 
   const boundarySurfaceDist = new Float32Array(vertexCount);
   for (let vi = 0; vi < vertexCount; vi++) {
-    boundarySurfaceDist[vi] = groupDist[posGroup[vi]];
+    const d = groupDist[posGroup[vi]];
+    boundarySurfaceDist[vi] = Number.isFinite(d) ? d : 1.0;
   }
 
   return {
@@ -427,62 +442,101 @@ function buildTriangleBvh(triCount: number, triBounds: Float32Array, centroids: 
 }
 
 /**
+ * Creates a shallow topology clone of an existing `SurfaceAccel` whose mutable
+ * bounds and normals buffers can be safely refitted in place without mutating
+ * the source accel or re-running BVH median partitioning.
+ */
+export function cloneSurfaceAccelForRefit(template: SurfaceAccel): SurfaceAccel {
+  return {
+    positions: template.positions,
+    normals: new Float32Array(template.positions.length),
+    triangles: template.triangles,
+    cellSize: template.cellSize,
+    bvh: {
+      nodeBounds: new Float32Array(template.bvh.nodeBounds.length),
+      nodeData: template.bvh.nodeData,
+      nodeCount: template.bvh.nodeCount,
+      order: template.bvh.order,
+    },
+    triBounds: new Float32Array(template.triBounds.length),
+    boundaryVerts: template.boundaryVerts,
+    boundaryVertIndices: template.boundaryVertIndices,
+    boundarySurfaceDist: template.boundarySurfaceDist,
+  };
+}
+
+/**
  * Updates an accel in place for new vertex positions on the same triangle topology (e.g. the
  * body skinned into a test pose): recomputes normals, triangle boxes and BVH node boxes
- * bottom-up. Queries stay exact; only tree quality degrades slightly for large deformations.
+ * bottom-up without heap allocations. Queries stay exact; only tree quality degrades slightly
+ * for large deformations.
  */
-export function refitSurfaceAccel(accel: SurfaceAccel, positions: Float32Array): void {
+export function refitSurfaceAccel(
+  accel: SurfaceAccel,
+  positions: Float32Array,
+  existingNormals?: Float32Array
+): void {
   const { triangles, triBounds, bvh } = accel;
   accel.positions = positions;
-  accel.normals = computeCompactSmoothNormals(positions, triangles);
+  if (existingNormals && existingNormals.length === positions.length) {
+    accel.normals = existingNormals;
+  } else {
+    if (accel.normals.length !== positions.length) {
+      accel.normals = new Float32Array(positions.length);
+    }
+    computeCompactSmoothNormalsInto(positions, triangles, accel.normals);
+  }
   const triCount = triangles.length / 3;
   for (let ti = 0; ti < triCount; ti++) {
-    const a = triangles[ti * 3] * 3;
-    const b = triangles[ti * 3 + 1] * 3;
-    const c = triangles[ti * 3 + 2] * 3;
+    const t3 = ti * 3;
+    const a = triangles[t3] * 3;
+    const b = triangles[t3 + 1] * 3;
+    const c = triangles[t3 + 2] * 3;
     const o = ti * 6;
-    for (let k = 0; k < 3; k++) {
-      const va = positions[a + k];
-      const vb = positions[b + k];
-      const vc = positions[c + k];
-      triBounds[o + k] = Math.min(va, vb, vc);
-      triBounds[o + 3 + k] = Math.max(va, vb, vc);
-    }
+    const ax = positions[a], bx = positions[b], cx = positions[c];
+    const ay = positions[a + 1], by = positions[b + 1], cy = positions[c + 1];
+    const az = positions[a + 2], bz = positions[b + 2], cz = positions[c + 2];
+    triBounds[o] = ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx);
+    triBounds[o + 1] = ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy);
+    triBounds[o + 2] = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);
+    triBounds[o + 3] = ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx);
+    triBounds[o + 4] = ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy);
+    triBounds[o + 5] = az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz);
   }
   const { nodeBounds, nodeData, nodeCount, order } = bvh;
   // Depth-first layout: every child has a larger index than its parent.
   for (let n = nodeCount - 1; n >= 0; n--) {
     const bo = n * 6;
     const count = nodeData[n * 2 + 1];
-    let mnx = Infinity, mny = Infinity, mnz = Infinity;
-    let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
     if (count > 0) {
+      let mnx = Infinity, mny = Infinity, mnz = Infinity;
+      let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
       const first = nodeData[n * 2];
       for (let i = first; i < first + count; i++) {
         const o = order[i] * 6;
-        if (triBounds[o] < mnx) mnx = triBounds[o];
-        if (triBounds[o + 1] < mny) mny = triBounds[o + 1];
-        if (triBounds[o + 2] < mnz) mnz = triBounds[o + 2];
-        if (triBounds[o + 3] > mxx) mxx = triBounds[o + 3];
-        if (triBounds[o + 4] > mxy) mxy = triBounds[o + 4];
-        if (triBounds[o + 5] > mxz) mxz = triBounds[o + 5];
+        const v0 = triBounds[o]; if (v0 < mnx) mnx = v0;
+        const v1 = triBounds[o + 1]; if (v1 < mny) mny = v1;
+        const v2 = triBounds[o + 2]; if (v2 < mnz) mnz = v2;
+        const v3 = triBounds[o + 3]; if (v3 > mxx) mxx = v3;
+        const v4 = triBounds[o + 4]; if (v4 > mxy) mxy = v4;
+        const v5 = triBounds[o + 5]; if (v5 > mxz) mxz = v5;
       }
+      nodeBounds[bo] = mnx;
+      nodeBounds[bo + 1] = mny;
+      nodeBounds[bo + 2] = mnz;
+      nodeBounds[bo + 3] = mxx;
+      nodeBounds[bo + 4] = mxy;
+      nodeBounds[bo + 5] = mxz;
     } else {
       const l = (n + 1) * 6;
       const r = nodeData[n * 2] * 6;
-      mnx = Math.min(nodeBounds[l], nodeBounds[r]);
-      mny = Math.min(nodeBounds[l + 1], nodeBounds[r + 1]);
-      mnz = Math.min(nodeBounds[l + 2], nodeBounds[r + 2]);
-      mxx = Math.max(nodeBounds[l + 3], nodeBounds[r + 3]);
-      mxy = Math.max(nodeBounds[l + 4], nodeBounds[r + 4]);
-      mxz = Math.max(nodeBounds[l + 5], nodeBounds[r + 5]);
+      nodeBounds[bo] = nodeBounds[l] < nodeBounds[r] ? nodeBounds[l] : nodeBounds[r];
+      nodeBounds[bo + 1] = nodeBounds[l + 1] < nodeBounds[r + 1] ? nodeBounds[l + 1] : nodeBounds[r + 1];
+      nodeBounds[bo + 2] = nodeBounds[l + 2] < nodeBounds[r + 2] ? nodeBounds[l + 2] : nodeBounds[r + 2];
+      nodeBounds[bo + 3] = nodeBounds[l + 3] > nodeBounds[r + 3] ? nodeBounds[l + 3] : nodeBounds[r + 3];
+      nodeBounds[bo + 4] = nodeBounds[l + 4] > nodeBounds[r + 4] ? nodeBounds[l + 4] : nodeBounds[r + 4];
+      nodeBounds[bo + 5] = nodeBounds[l + 5] > nodeBounds[r + 5] ? nodeBounds[l + 5] : nodeBounds[r + 5];
     }
-    nodeBounds[bo] = mnx;
-    nodeBounds[bo + 1] = mny;
-    nodeBounds[bo + 2] = mnz;
-    nodeBounds[bo + 3] = mxx;
-    nodeBounds[bo + 4] = mxy;
-    nodeBounds[bo + 5] = mxz;
   }
 }
 
@@ -638,31 +692,51 @@ function closestPointOnTriangleInto(
 const SCRATCH_TRI = new Float64Array(6);
 const BVH_STACK = new Int32Array(256);
 /** An aligned hit is only preferred when within this bound of the plain best hit. */
-const ALIGNED_FLOOR_SQ = 0.038 * 0.038;
+const ALIGNED_FLOOR_SQ = 0.022 * 0.022;
+
+export function createClosestSurfaceHit(): ClosestSurfaceHit {
+  return {
+    triIndex: -1,
+    distSq: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    nx: 0,
+    ny: 1,
+    nz: 0,
+    b0: 1,
+    b1: 0,
+    b2: 0,
+  };
+}
 
 /**
- * Finds the closest surface point within `maxRadiusMeters`. With a preferred normal, a hit
- * whose interpolated surface normal faces the same way is preferred when it is not much
- * farther than the plain closest hit (within 3x distance, or under 3.8cm).
- * `_visitedStamp`/`_stampToken` are accepted for call-site compatibility and unused.
+ * Allocation-free BVH closest-surface query writing into `out`.
+ * Returns `true` when a surface hit is found within `maxRadiusMeters`.
  */
-export function queryClosestSurface(
+export function queryClosestSurfaceInto(
   accel: SurfaceAccel,
   px: number,
   py: number,
   pz: number,
-  maxRadiusMeters = 0.09,
-  _visitedStamp?: Int32Array,
-  _stampToken?: { value: number },
+  maxRadiusMeters: number,
+  out: ClosestSurfaceHit,
   prefNx?: number,
   prefNy?: number,
   prefNz?: number
-): ClosestSurfaceHit | null {
+): boolean {
   const { positions, normals, triangles, triBounds, bvh } = accel;
-  if (bvh.nodeCount === 0) return null;
+  if (bvh.nodeCount === 0) return false;
   const { nodeBounds, nodeData, order } = bvh;
-  const hasPref = prefNx !== undefined && prefNy !== undefined && prefNz !== undefined;
   const maxRadiusSq = maxRadiusMeters * maxRadiusMeters;
+
+  // Fast root AABB reject before entering stack loop.
+  const rootDx = px < nodeBounds[0] ? nodeBounds[0] - px : px > nodeBounds[3] ? px - nodeBounds[3] : 0;
+  const rootDy = py < nodeBounds[1] ? nodeBounds[1] - py : py > nodeBounds[4] ? py - nodeBounds[4] : 0;
+  const rootDz = pz < nodeBounds[2] ? nodeBounds[2] - pz : pz > nodeBounds[5] ? pz - nodeBounds[5] : 0;
+  if (rootDx * rootDx + rootDy * rootDy + rootDz * rootDz >= maxRadiusSq) return false;
+
+  const hasPref = prefNx !== undefined && prefNy !== undefined && prefNz !== undefined;
 
   let bestTri = -1;
   let bestDistSq = maxRadiusSq;
@@ -682,9 +756,6 @@ export function queryClosestSurface(
   let ab1 = 0;
   let ab2 = 0;
 
-  // Squared distance below which a primitive may still change the result. Aligned hits
-  // beyond max(ALIGNED_FLOOR_SQ, 9 * bestDistSq) can never be selected, and that cap only
-  // shrinks as the search proceeds, so pruning against it is exact.
   let bound = maxRadiusSq;
 
   let sp = 0;
@@ -699,7 +770,6 @@ export function queryClosestSurface(
 
     const count = nodeData[n * 2 + 1];
     if (count === 0) {
-      // Interior: visit the nearer child first (pushed last).
       const l = n + 1;
       const r = nodeData[n * 2];
       const lo = l * 6;
@@ -731,9 +801,10 @@ export function queryClosestSurface(
       const ddz = pz < triBounds[to + 2] ? triBounds[to + 2] - pz : pz > triBounds[to + 5] ? pz - triBounds[to + 5] : 0;
       if (ddx * ddx + ddy * ddy + ddz * ddz >= bound) continue;
 
-      const ia = triangles[ti * 3] * 3;
-      const ib = triangles[ti * 3 + 1] * 3;
-      const ic = triangles[ti * 3 + 2] * 3;
+      const t3 = ti * 3;
+      const ia = triangles[t3] * 3;
+      const ib = triangles[t3 + 1] * 3;
+      const ic = triangles[t3 + 2] * 3;
 
       closestPointOnTriangleInto(
         px,
@@ -807,9 +878,9 @@ export function queryClosestSurface(
   const useAligned =
     hasPref &&
     bestAlignedTri >= 0 &&
-    bestAlignedDistSq <= Math.max(ALIGNED_FLOOR_SQ, bestDistSq * 9);
+    bestAlignedDistSq <= (bestDistSq * 9 > ALIGNED_FLOOR_SQ ? bestDistSq * 9 : ALIGNED_FLOOR_SQ);
   const chosenTri = useAligned ? bestAlignedTri : bestTri;
-  if (chosenTri < 0) return null;
+  if (chosenTri < 0) return false;
 
   const chosenDistSq = useAligned ? bestAlignedDistSq : bestDistSq;
   const qx = useAligned ? aqx : bqx;
@@ -819,37 +890,64 @@ export function queryClosestSurface(
   const b1 = useAligned ? ab1 : bb1;
   const b2 = useAligned ? ab2 : bb2;
 
-  const ia = triangles[chosenTri * 3] * 3;
-  const ib = triangles[chosenTri * 3 + 1] * 3;
-  const ic = triangles[chosenTri * 3 + 2] * 3;
+  const t3 = chosenTri * 3;
+  const ia = triangles[t3] * 3;
+  const ib = triangles[t3 + 1] * 3;
+  const ic = triangles[t3 + 2] * 3;
   let nx = b0 * normals[ia] + b1 * normals[ib] + b2 * normals[ic];
   let ny = b0 * normals[ia + 1] + b1 * normals[ib + 1] + b2 * normals[ic + 1];
   let nz = b0 * normals[ia + 2] + b1 * normals[ib + 2] + b2 * normals[ic + 2];
-  const nLen = Math.hypot(nx, ny, nz);
-  if (nLen > 1e-7) {
-    nx /= nLen;
-    ny /= nLen;
-    nz /= nLen;
+  const nLenSq = nx * nx + ny * ny + nz * nz;
+  if (nLenSq > 1e-14) {
+    const inv = 1 / Math.sqrt(nLenSq);
+    nx *= inv;
+    ny *= inv;
+    nz *= inv;
   } else {
+    nx = 0;
     ny = 1;
+    nz = 0;
   }
 
-  return {
-    triIndex: chosenTri,
-    distSq: chosenDistSq,
-    qx,
-    qy,
-    qz,
-    nx,
-    ny,
-    nz,
-    b0,
-    b1,
-    b2,
-  };
+  out.triIndex = chosenTri;
+  out.distSq = chosenDistSq;
+  out.qx = qx;
+  out.qy = qy;
+  out.qz = qz;
+  out.nx = nx;
+  out.ny = ny;
+  out.nz = nz;
+  out.b0 = b0;
+  out.b1 = b1;
+  out.b2 = b2;
+  return true;
 }
 
-function buildAdjacency(vertexCount: number, triangles: Uint32Array): Int32Array[] {
+/**
+ * Finds the closest surface point within `maxRadiusMeters`. With a preferred normal, a hit
+ * whose interpolated surface normal faces the same way is preferred when it is not much
+ * farther than the plain closest hit (within 3x distance, or under 3.8cm).
+ * `_visitedStamp`/`_stampToken` are accepted for call-site compatibility and unused.
+ */
+export function queryClosestSurface(
+  accel: SurfaceAccel,
+  px: number,
+  py: number,
+  pz: number,
+  maxRadiusMeters = 0.09,
+  _visitedStamp?: Int32Array,
+  _stampToken?: { value: number },
+  prefNx?: number,
+  prefNy?: number,
+  prefNz?: number
+): ClosestSurfaceHit | null {
+  const hit = createClosestSurfaceHit();
+  return queryClosestSurfaceInto(accel, px, py, pz, maxRadiusMeters, hit, prefNx, prefNy, prefNz)
+    ? hit
+    : null;
+}
+
+export function buildVertexAdjacency(vertexCount: number, triangles: Uint32Array): Int32Array[] {
   const adj = Array.from({ length: vertexCount }, () => new Set<number>());
   for (let i = 0; i < triangles.length; i += 3) {
     const a = triangles[i];
@@ -864,6 +962,8 @@ function buildAdjacency(vertexCount: number, triangles: Uint32Array): Int32Array
   }
   return adj.map((s) => Int32Array.from(s));
 }
+
+const buildAdjacency = buildVertexAdjacency;
 
 function smoothPushOffsets(
   deltas: Float32Array,
@@ -933,47 +1033,68 @@ export function restoreFlippedTriangleVertices(
   snapshotPositions: Float32Array
 ): void {
   // Restoring one vertex can flip a neighbouring triangle, so iterate until the
-  // mesh is flip-free against the snapshot (worst case converges to the snapshot).
+  // mesh is flip-free against the snapshot (gradual geometric damping preserves
+  // as much surface clearance as possible before falling back to snapshot).
+  const vertHitCount = new Uint8Array(positions.length / 3);
   for (let iteration = 0; iteration < 16; iteration++) {
-  const flippedVerts = new Uint8Array(positions.length / 3);
-  let hasFlipped = false;
-  for (let i = 0; i < triangles.length; i += 3) {
-    const ia = triangles[i] * 3;
-    const ib = triangles[i + 1] * 3;
-    const ic = triangles[i + 2] * 3;
-    const snapUx = snapshotPositions[ib] - snapshotPositions[ia];
-    const snapUy = snapshotPositions[ib + 1] - snapshotPositions[ia + 1];
-    const snapUz = snapshotPositions[ib + 2] - snapshotPositions[ia + 2];
-    const snapVx = snapshotPositions[ic] - snapshotPositions[ia];
-    const snapVy = snapshotPositions[ic + 1] - snapshotPositions[ia + 1];
-    const snapVz = snapshotPositions[ic + 2] - snapshotPositions[ia + 2];
-    const snapNx = snapUy * snapVz - snapUz * snapVy;
-    const snapNy = snapUz * snapVx - snapUx * snapVz;
-    const snapNz = snapUx * snapVy - snapUy * snapVx;
-    const ux = positions[ib] - positions[ia];
-    const uy = positions[ib + 1] - positions[ia + 1];
-    const uz = positions[ib + 2] - positions[ia + 2];
-    const vx = positions[ic] - positions[ia];
-    const vy = positions[ic + 1] - positions[ia + 1];
-    const vz = positions[ic + 2] - positions[ia + 2];
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    if (nx * snapNx + ny * snapNy + nz * snapNz < 0) {
-      flippedVerts[triangles[i]] = 1;
-      flippedVerts[triangles[i + 1]] = 1;
-      flippedVerts[triangles[i + 2]] = 1;
-      hasFlipped = true;
+    const flippedVerts = new Uint8Array(positions.length / 3);
+    let hasFlipped = false;
+    for (let i = 0; i < triangles.length; i += 3) {
+      const ia = triangles[i] * 3;
+      const ib = triangles[i + 1] * 3;
+      const ic = triangles[i + 2] * 3;
+      const snapUx = snapshotPositions[ib] - snapshotPositions[ia];
+      const snapUy = snapshotPositions[ib + 1] - snapshotPositions[ia + 1];
+      const snapUz = snapshotPositions[ib + 2] - snapshotPositions[ia + 2];
+      const snapVx = snapshotPositions[ic] - snapshotPositions[ia];
+      const snapVy = snapshotPositions[ic + 1] - snapshotPositions[ia + 1];
+      const snapVz = snapshotPositions[ic + 2] - snapshotPositions[ia + 2];
+      const snapNx = snapUy * snapVz - snapUz * snapVy;
+      const snapNy = snapUz * snapVx - snapUx * snapVz;
+      const snapNz = snapUx * snapVy - snapUy * snapVx;
+      const snapLenSq = snapNx * snapNx + snapNy * snapNy + snapNz * snapNz;
+      const snapEdgeSq = Math.max(
+        snapUx * snapUx + snapUy * snapUy + snapUz * snapUz,
+        snapVx * snapVx + snapVy * snapVy + snapVz * snapVz
+      );
+      // Skip sub-millimeter collinear sliver bevels (altitude < 0.7mm) on folded hems/seams
+      // whose normals flip from sub-millimeter displacement tolerances.
+      if (snapLenSq <= 1e-13 || snapLenSq < 0.0007 * 0.0007 * snapEdgeSq) continue;
+      const ux = positions[ib] - positions[ia];
+      const uy = positions[ib + 1] - positions[ia + 1];
+      const uz = positions[ib + 2] - positions[ia + 2];
+      const vx = positions[ic] - positions[ia];
+      const vy = positions[ic + 1] - positions[ia + 1];
+      const vz = positions[ic + 2] - positions[ia + 2];
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      if (nx * snapNx + ny * snapNy + nz * snapNz < 0) {
+        flippedVerts[triangles[i]] = 1;
+        flippedVerts[triangles[i + 1]] = 1;
+        flippedVerts[triangles[i + 2]] = 1;
+        hasFlipped = true;
+      }
     }
-  }
-  if (!hasFlipped) return;
-  for (let vi = 0; vi < flippedVerts.length; vi++) {
-    if (!flippedVerts[vi]) continue;
-    const offset = vi * 3;
-    positions[offset] = snapshotPositions[offset];
-    positions[offset + 1] = snapshotPositions[offset + 1];
-    positions[offset + 2] = snapshotPositions[offset + 2];
-  }
+    if (!hasFlipped) return;
+    for (let vi = 0; vi < flippedVerts.length; vi++) {
+      if (!flippedVerts[vi]) continue;
+      const hits = ++vertHitCount[vi];
+      const offset = vi * 3;
+      const keep =
+        hits <= 2 ? 0.65 : hits <= 5 ? 0.38 : hits <= 8 ? 0.16 : 0;
+      if (keep > 0) {
+        positions[offset] = snapshotPositions[offset] + (positions[offset] - snapshotPositions[offset]) * keep;
+        positions[offset + 1] =
+          snapshotPositions[offset + 1] + (positions[offset + 1] - snapshotPositions[offset + 1]) * keep;
+        positions[offset + 2] =
+          snapshotPositions[offset + 2] + (positions[offset + 2] - snapshotPositions[offset + 2]) * keep;
+      } else {
+        positions[offset] = snapshotPositions[offset];
+        positions[offset + 1] = snapshotPositions[offset + 1];
+        positions[offset + 2] = snapshotPositions[offset + 2];
+      }
+    }
   }
 }
 
@@ -988,65 +1109,202 @@ export function enforceMinimumSurfaceClearance(
   minClearance: number,
   maxProximity: number,
   adj?: Int32Array[],
-  isFootwear = false
+  isFootwear = false,
+  skipChordPass = false,
+  maxTangent?: number
 ): void {
-  const snapshotBeforeClearance = compactPos.slice();
+  if (refAccel.bvh.nodeCount === 0) return;
+  const effectiveMaxTangent = maxTangent ?? Math.max(0.018, maxProximity * 0.45);
+  const effectiveMaxTangentSq = effectiveMaxTangent * effectiveMaxTangent;
+  const refBounds = refAccel.bvh.nodeBounds;
+  const rMinX = refBounds[0] - maxProximity;
+  const rMinY = refBounds[1] - maxProximity;
+  const rMinZ = refBounds[2] - maxProximity;
+  const rMaxX = refBounds[3] + maxProximity;
+  const rMaxY = refBounds[4] + maxProximity;
+  const rMaxZ = refBounds[5] + maxProximity;
+
   const vCount = compactPos.length / 3;
+  // Fast whole-garment AABB reject when outer & inner layers don't even overlap (e.g. hat vs shoes).
+  let gMinX = Infinity, gMinY = Infinity, gMinZ = Infinity;
+  let gMaxX = -Infinity, gMaxY = -Infinity, gMaxZ = -Infinity;
+  for (let i = 0; i < compactPos.length; i += 3) {
+    const x = compactPos[i], y = compactPos[i + 1], z = compactPos[i + 2];
+    if (x < gMinX) gMinX = x; if (x > gMaxX) gMaxX = x;
+    if (y < gMinY) gMinY = y; if (y > gMaxY) gMaxY = y;
+    if (z < gMinZ) gMinZ = z; if (z > gMaxZ) gMaxZ = z;
+  }
+  if (gMaxX < rMinX || gMinX > rMaxX || gMaxY < rMinY || gMinY > rMaxY || gMaxZ < rMinZ || gMinZ > rMaxZ) {
+    return;
+  }
+
+  const snapshotBeforeClearance = compactPos.slice();
   const gNorms = computeCompactSmoothNormals(compactPos, compactTriangles);
-  const stamps = new Int32Array(refAccel.triangles.length / 3);
-  const token = { value: 0 };
   const neighbors = adj ?? buildAdjacency(vCount, compactTriangles);
   const pushDelta = new Float32Array(compactPos.length);
+  const hit = createClosestSurfaceHit();
+
+  // Detect community garments exported with globally inverted face winding so
+  // clearance normal queries still match the outward body surface properly.
+  let windingSign = 1;
+  {
+    const sampleStride = Math.max(1, Math.floor(vCount / 256));
+    let posSamples = 0;
+    let negSamples = 0;
+    for (let vi = 0; vi < vCount; vi += sampleStride) {
+      const o = vi * 3;
+      const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
+      if (px < rMinX || px > rMaxX || py < rMinY || py > rMaxY || pz < rMinZ || pz > rMaxZ) continue;
+      if (queryClosestSurfaceInto(refAccel, px, py, pz, maxProximity, hit)) {
+        const d = gNorms[o] * hit.nx + gNorms[o + 1] * hit.ny + gNorms[o + 2] * hit.nz;
+        if (d > 0.15) posSamples++;
+        else if (d < -0.15) negSamples++;
+      }
+    }
+    if (negSamples >= 12 && negSamples > posSamples * 1.45) {
+      windingSign = -1;
+    }
+  }
 
   // Pass A: Direct vertex clearance against reference surface triangles.
+  const touchedVerts = new Uint8Array(vCount);
+  let anyPushedA = false;
   for (let vi = 0; vi < vCount; vi++) {
     const o = vi * 3;
     const px = compactPos[o];
     const py = compactPos[o + 1];
     const pz = compactPos[o + 2];
+    if (px < rMinX || px > rMaxX || py < rMinY || py > rMaxY || pz < rMinZ || pz > rMaxZ) continue;
 
-    const hit = queryClosestSurface(
-      refAccel,
-      px,
-      py,
-      pz,
-      maxProximity,
-      stamps,
-      token,
-      gNorms[o],
-      gNorms[o + 1],
-      gNorms[o + 2]
-    );
-    if (!hit) continue;
+    const qnx = gNorms[o] * windingSign;
+    const qny = gNorms[o + 1] * windingSign;
+    const qnz = gNorms[o + 2] * windingSign;
 
-    // Avoid pushing shoe sole bottoms downward into the floor.
-    if (isFootwear && hit.qy < 0.02 && hit.ny < -0.5) continue;
+    if (
+      !queryClosestSurfaceInto(
+        refAccel,
+        px,
+        py,
+        pz,
+        maxProximity,
+        hit,
+        qnx,
+        qny,
+        qnz
+      )
+    ) {
+      continue;
+    }
 
-    // Inner linings / turned-under hems facing opposite to the body normal use a
-    // smaller inner threshold so they don't blow out through outer cloth faces.
-    // Ignore deep negative points on opposite-facing walls to prevent chest->spine snapping.
-    const normalDot =
-      gNorms[o] * hit.nx + gNorms[o + 1] * hit.ny + gNorms[o + 2] * hit.nz;
-    const targetGap = normalDot < -0.45 ? Math.min(minClearance, 0.0014) : minClearance;
+    // Inner linings / turned-under hems facing opposite to the body normal track 0.5mm
+    // behind the outer shell so double-walled hems lift cleanly without inverting bevels.
+    const normalDot = qnx * hit.nx + qny * hit.ny + qnz * hit.nz;
+    const targetGap =
+      normalDot < -0.45 ? Math.max(0.0014, minClearance - 0.0005) : minClearance;
     const signedDist =
       (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
-    if (signedDist < -0.015 && normalDot < -0.25) continue;
+    if (signedDist < -0.032 && normalDot < -0.25) continue;
+    // Skip non-orthogonal hits beyond an open hem/cuff boundary (e.g., pants waistband edge
+    // below the bottom rim of a tucked shirt) so open borders never flare outward off air.
+    const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
+    if (tangentSq > effectiveMaxTangentSq) continue;
+    // Guard against angled collar lapels / cuffs matching an adjacent body overhang (e.g. chin).
+    if (signedDist < -0.016 && normalDot < 0.40 && tangentSq > 0.012 * 0.012) continue;
 
     if (signedDist < targetGap && signedDist > -maxProximity) {
       const lift = targetGap - signedDist;
+      let dy = hit.ny * lift;
+      if (isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && py + dy < -0.003) {
+        dy = Math.min(0, -0.003 - py);
+      }
       pushDelta[o] = hit.nx * lift;
-      pushDelta[o + 1] = hit.ny * lift;
+      pushDelta[o + 1] = dy;
       pushDelta[o + 2] = hit.nz * lift;
+      touchedVerts[vi] = 1;
+      anyPushedA = true;
     }
   }
 
-  smoothPushOffsets(pushDelta, neighbors, 2, 0.35);
-  for (let i = 0; i < compactPos.length; i++) {
-    compactPos[i] += pushDelta[i];
+  if (anyPushedA) {
+    smoothPushOffsets(pushDelta, neighbors, vCount > 400 ? 3 : 2, vCount > 400 ? 0.4 : 0.35);
+    for (let i = 0; i < compactPos.length; i++) {
+      compactPos[i] += pushDelta[i];
+    }
+    // Pass A2: Residual non-penetration check across all vertices inside the reference bounds
+    // (catches clean neighbors pulled slightly inward when smoothing spread a neighbor's large delta).
+    const minResidGap = minClearance * 0.85;
+    const residDelta = new Float32Array(compactPos.length);
+    let anyResid = false;
+    for (let vi = 0; vi < vCount; vi++) {
+      const o = vi * 3;
+      const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
+      if (px < rMinX || px > rMaxX || py < rMinY || py > rMaxY || pz < rMinZ || pz > rMaxZ) continue;
+      const qnx = gNorms[o] * windingSign;
+      const qny = gNorms[o + 1] * windingSign;
+      const qnz = gNorms[o + 2] * windingSign;
+      if (!queryClosestSurfaceInto(refAccel, px, py, pz, maxProximity, hit, qnx, qny, qnz)) continue;
+      const normalDot = qnx * hit.nx + qny * hit.ny + qnz * hit.nz;
+      if (normalDot < (touchedVerts[vi] ? -0.45 : 0.28)) continue;
+      const signedDist = (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
+      const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
+      if (tangentSq > effectiveMaxTangentSq) continue;
+      if (signedDist < -0.016 && normalDot < 0.40 && tangentSq > 0.012 * 0.012) continue;
+      if (signedDist < minResidGap && signedDist > -maxProximity) {
+        const extra = minResidGap - signedDist;
+        let dy = hit.ny * extra;
+        if (isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && py + dy < -0.003) {
+          dy = Math.min(0, -0.003 - py);
+        }
+        residDelta[o] = hit.nx * extra;
+        residDelta[o + 1] = dy;
+        residDelta[o + 2] = hit.nz * extra;
+        anyResid = true;
+      }
+    }
+    if (anyResid) {
+      smoothPushOffsets(residDelta, neighbors, 1, 0.25);
+      for (let i = 0; i < compactPos.length; i++) {
+        compactPos[i] += residDelta[i];
+      }
+    }
+  }
+
+  const clampPinnedSkinPokes = () => {
+    const floorGap = Math.min(0.0024, minClearance * 0.6);
+    for (let vi = 0; vi < vCount; vi++) {
+      const o = vi * 3;
+      const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
+      if (px < rMinX || px > rMaxX || py < rMinY || py > rMaxY || pz < rMinZ || pz > rMaxZ) continue;
+      const qnx = gNorms[o] * windingSign;
+      const qny = gNorms[o + 1] * windingSign;
+      const qnz = gNorms[o + 2] * windingSign;
+      if (!queryClosestSurfaceInto(refAccel, px, py, pz, maxProximity, hit, qnx, qny, qnz)) continue;
+      const normalDot = qnx * hit.nx + qny * hit.ny + qnz * hit.nz;
+      if (normalDot < 0.35) continue;
+      const signedDist = (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
+      const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
+      if (tangentSq > 0.014 * 0.014) continue;
+      if (signedDist < floorGap && signedDist > -maxProximity) {
+        const lift = floorGap - signedDist;
+        let dy = hit.ny * lift;
+        if (isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && py + dy < -0.003) {
+          dy = Math.min(0, -0.003 - py);
+        }
+        compactPos[o] += hit.nx * lift;
+        compactPos[o + 1] += dy;
+        compactPos[o + 2] += hit.nz * lift;
+      }
+    }
+  };
+
+  if (skipChordPass) {
+    restoreFlippedTriangleVertices(compactPos, compactTriangles, snapshotBeforeClearance);
+    clampPinnedSkinPokes();
+    return;
   }
 
   // Pass B: Coarse triangle chord lift — checks centroid and edge midpoints ONLY on
-  // triangles with edge length >= 1.4cm so sparse polygons cannot chord across body curves.
+  // triangles with edge length >= 1.0cm so sparse polygons cannot chord across body curves.
   const chordSamples7: ReadonlyArray<[number, number, number]> = [
     [1 / 3, 1 / 3, 1 / 3],
     [0.5, 0.5, 0],
@@ -1059,10 +1317,17 @@ export function enforceMinimumSurfaceClearance(
   const triCount = compactTriangles.length / 3;
   const chordGap = triCount < 1000 ? Math.max(minClearance, 0.0058) : minClearance;
   const chordProximity = Math.min(maxProximity, 0.055);
+  const cMinX = refBounds[0] - chordProximity;
+  const cMinY = refBounds[1] - chordProximity;
+  const cMinZ = refBounds[2] - chordProximity;
+  const cMaxX = refBounds[3] + chordProximity;
+  const cMaxY = refBounds[4] + chordProximity;
+  const cMaxZ = refBounds[5] + chordProximity;
   const vertMaxLift = new Float32Array(vCount);
   const vertLiftVec = new Float32Array(compactPos.length);
 
-  for (let pass = 0; pass < 2; pass++) {
+  const chordPasses = triCount < 1000 ? 2 : 1;
+  for (let pass = 0; pass < chordPasses; pass++) {
     vertMaxLift.fill(0);
     vertLiftVec.fill(0);
 
@@ -1074,75 +1339,105 @@ export function enforceMinimumSurfaceClearance(
       const b = i1 * 3;
       const c = i2 * 3;
 
-      const abx = compactPos[b] - compactPos[a];
-      const aby = compactPos[b + 1] - compactPos[a + 1];
-      const abz = compactPos[b + 2] - compactPos[a + 2];
-      const bcx = compactPos[c] - compactPos[b];
-      const bcy = compactPos[c + 1] - compactPos[b + 1];
-      const bcz = compactPos[c + 2] - compactPos[b + 2];
-      const cax = compactPos[a] - compactPos[c];
-      const cay = compactPos[a + 1] - compactPos[c + 1];
-      const caz = compactPos[a + 2] - compactPos[c + 2];
+      const ax = compactPos[a], ay = compactPos[a + 1], az = compactPos[a + 2];
+      const bx = compactPos[b], by = compactPos[b + 1], bz = compactPos[b + 2];
+      const cx = compactPos[c], cy = compactPos[c + 1], cz = compactPos[c + 2];
+
+      if (
+        (ax < cMinX && bx < cMinX && cx < cMinX) ||
+        (ax > cMaxX && bx > cMaxX && cx > cMaxX) ||
+        (ay < cMinY && by < cMinY && cy < cMinY) ||
+        (ay > cMaxY && by > cMaxY && cy > cMaxY) ||
+        (az < cMinZ && bz < cMinZ && cz < cMinZ) ||
+        (az > cMaxZ && bz > cMaxZ && cz > cMaxZ)
+      ) {
+        continue;
+      }
+
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abz = bz - az;
+      const bcx = cx - bx;
+      const bcy = cy - by;
+      const bcz = cz - bz;
+      const cax = ax - cx;
+      const cay = ay - cy;
+      const caz = az - cz;
 
       const maxEdgeSq = Math.max(
         abx * abx + aby * aby + abz * abz,
         bcx * bcx + bcy * bcy + bcz * bcz,
         cax * cax + cay * cay + caz * caz
       );
-      if (maxEdgeSq < 0.010 * 0.010) continue;
+      // Triangles shorter than 1.4cm have < 0.5mm chord sagitta vs 4.5mm vertex clearance.
+      if (maxEdgeSq < 0.014 * 0.014) continue;
 
-      const sampleCount = maxEdgeSq >= 0.036 * 0.036 ? 7 : maxEdgeSq >= 0.020 * 0.020 ? 4 : 1;
+      const sampleCount = maxEdgeSq >= 0.055 * 0.055 ? 7 : maxEdgeSq >= 0.034 * 0.034 ? 4 : 1;
       const acx = -cax;
       const acy = -cay;
       const acz = -caz;
       let tnx = aby * acz - abz * acy;
       let tny = abz * acx - abx * acz;
       let tnz = abx * acy - aby * acx;
-      const tLen = Math.hypot(tnx, tny, tnz);
-      if (tLen < 1e-8) continue;
-      tnx /= tLen;
-      tny /= tLen;
-      tnz /= tLen;
+      const tLenSq = tnx * tnx + tny * tny + tnz * tnz;
+      if (tLenSq < 1e-16) continue;
+      const invTLen = 1 / Math.sqrt(tLenSq);
+      tnx *= invTLen * windingSign;
+      tny *= invTLen * windingSign;
+      tnz *= invTLen * windingSign;
 
       for (let si = 0; si < sampleCount; si++) {
-        const [u, v, w] = chordSamples7[si];
-        const sx = u * compactPos[a] + v * compactPos[b] + w * compactPos[c];
-        const sy = u * compactPos[a + 1] + v * compactPos[b + 1] + w * compactPos[c + 1];
-        const sz = u * compactPos[a + 2] + v * compactPos[b + 2] + w * compactPos[c + 2];
+        const sample = chordSamples7[si];
+        const u = sample[0], v = sample[1], w = sample[2];
+        const sx = u * ax + v * bx + w * cx;
+        const sy = u * ay + v * by + w * cy;
+        const sz = u * az + v * bz + w * cz;
 
-        const hit = queryClosestSurface(
-          refAccel,
-          sx,
-          sy,
-          sz,
-          chordProximity,
-          stamps,
-          token,
-          tnx,
-          tny,
-          tnz
-        );
-        if (!hit) continue;
-        if (isFootwear && hit.qy < 0.02 && hit.ny < -0.5) continue;
+        if (
+          !queryClosestSurfaceInto(
+            refAccel,
+            sx,
+            sy,
+            sz,
+            chordProximity,
+            hit,
+            tnx,
+            tny,
+            tnz
+          )
+        ) {
+          continue;
+        }
         if (tnx * hit.nx + tny * hit.ny + tnz * hit.nz < -0.25) continue;
 
         const signedDist =
           (sx - hit.qx) * hit.nx + (sy - hit.qy) * hit.ny + (sz - hit.qz) * hit.nz;
+        const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
+        if (tangentSq > effectiveMaxTangentSq) continue;
         if (signedDist >= chordGap || signedDist < -chordProximity) continue;
 
         const needed = chordGap - signedDist;
-        const cornerIndices = [i0, i1, i2];
-        const cornerWeights = [u, v, w];
-        for (let ci = 0; ci < 3; ci++) {
-          if (cornerWeights[ci] < 0.2) continue;
-          const vi = cornerIndices[ci];
-          if (needed > vertMaxLift[vi]) {
-            vertMaxLift[vi] = needed;
-            const vo = vi * 3;
-            vertLiftVec[vo] = hit.nx * needed;
-            vertLiftVec[vo + 1] = hit.ny * needed;
-            vertLiftVec[vo + 2] = hit.nz * needed;
-          }
+        const neededY =
+          isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && sy + hit.ny * needed < -0.003
+            ? Math.min(0, -0.003 - sy)
+            : hit.ny * needed;
+        if (u >= 0.2 && needed > vertMaxLift[i0]) {
+          vertMaxLift[i0] = needed;
+          vertLiftVec[a] = hit.nx * needed;
+          vertLiftVec[a + 1] = neededY;
+          vertLiftVec[a + 2] = hit.nz * needed;
+        }
+        if (v >= 0.2 && needed > vertMaxLift[i1]) {
+          vertMaxLift[i1] = needed;
+          vertLiftVec[b] = hit.nx * needed;
+          vertLiftVec[b + 1] = neededY;
+          vertLiftVec[b + 2] = hit.nz * needed;
+        }
+        if (w >= 0.2 && needed > vertMaxLift[i2]) {
+          vertMaxLift[i2] = needed;
+          vertLiftVec[c] = hit.nx * needed;
+          vertLiftVec[c + 1] = neededY;
+          vertLiftVec[c + 2] = hit.nz * needed;
         }
       }
     }
@@ -1163,6 +1458,7 @@ export function enforceMinimumSurfaceClearance(
   }
 
   restoreFlippedTriangleVertices(compactPos, compactTriangles, snapshotBeforeClearance);
+  clampPinnedSkinPokes();
 }
 
 /**
@@ -1172,7 +1468,9 @@ export function resolveGarmentBodyClearance(
   compactPos: Float32Array,
   compactTriangles: Uint32Array,
   mhSlot: MhPackSlotId,
-  bodyAccel: SurfaceAccel
+  bodyAccel: SurfaceAccel,
+  skipChordPass = false,
+  precomputedAdjacency?: Int32Array[]
 ): void {
   const minClearance = CLEARANCE_BY_SLOT[mhSlot] ?? 0;
   if (minClearance <= 0) return;
@@ -1185,38 +1483,76 @@ export function resolveGarmentBodyClearance(
     mhSlot === 'dress' ||
     mhSlot === 'suit' ||
     mhSlot === 'underwear';
-  const maxProximity = isClothBody ? 0.065 : mhSlot === 'footwear' || mhSlot === 'gloves' ? 0.032 : 0.012;
+  const maxProximity = isClothBody
+    ? 0.068
+    : mhSlot === 'hat'
+      ? 0.045
+      : mhSlot === 'footwear'
+        ? 0.055
+        : mhSlot === 'gloves'
+          ? 0.038
+          : mhSlot === 'facewear'
+            ? 0.028
+            : 0.022;
   enforceMinimumSurfaceClearance(
     compactPos,
     compactTriangles,
     bodyAccel,
     minClearance,
     maxProximity,
-    undefined,
-    mhSlot === 'footwear'
+    precomputedAdjacency,
+    mhSlot === 'footwear',
+    skipChordPass
   );
 }
 
 /**
- * Computes effective layer sort order from `.mhclo` `z_depth` and normalized slot.
+ * Computes effective layer sort order from `.mhclo` `z_depth`, normalized slot,
+ * and garment identifier (distinguishing tucked-in shirts from untucked tops).
  */
 export function effectiveLayerOrder(
   mhSlot: MhPackSlotId,
   zDepth: number,
-  selectionOrder: number
+  selectionOrder: number,
+  meshId?: string
 ): number {
+  let effDepth = zDepth;
   let slotBias = 0;
-  if (mhSlot === 'underwear') slotBias = -15;
-  else if (mhSlot === 'footwear' && zDepth < 35) slotBias = -5;
-  else if (mhSlot === 'bottom') slotBias = 0;
-  else if (mhSlot === 'top') slotBias = 2;
-  else if (mhSlot === 'dress') slotBias = 4;
-  else if (mhSlot === 'suit') slotBias = 6;
-  else if (mhSlot === 'footwear' && zDepth >= 35) slotBias = 12;
-  else if (mhSlot === 'gloves' || mhSlot === 'accessory' || mhSlot === 'facewear' || mhSlot === 'hat') {
+  const isExplicitTuckedTop =
+    mhSlot === 'top' &&
+    !!meshId &&
+    /(?:^|[_-])tucked(?:[_-]|$)|bodysuit|leotard|swimsuit|undershirt/i.test(meshId) &&
+    !/untucked/i.test(meshId);
+
+  if (mhSlot === 'underwear') {
+    slotBias = -15;
+  } else if (mhSlot === 'footwear' && zDepth < 35) {
+    slotBias = -5;
+  } else if (isExplicitTuckedTop) {
+    effDepth = Math.min(zDepth, 46);
+    slotBias = -4;
+  } else if (mhSlot === 'bottom') {
+    slotBias = 0;
+  } else if (mhSlot === 'top') {
+    // Untucked/standard tops drape OUTSIDE standard pants & skirts even when
+    // community `.mhclo` assets assign z_depth 47 vs bottom z_depth 50.
+    effDepth = Math.max(zDepth, 52);
+    slotBias = 3;
+  } else if (mhSlot === 'dress') {
+    slotBias = 5;
+  } else if (mhSlot === 'suit') {
+    slotBias = 7;
+  } else if (mhSlot === 'footwear' && zDepth >= 35) {
+    slotBias = 12;
+  } else if (
+    mhSlot === 'gloves' ||
+    mhSlot === 'accessory' ||
+    mhSlot === 'facewear' ||
+    mhSlot === 'hat'
+  ) {
     slotBias = 20;
   }
-  return zDepth * 1000 + slotBias * 100 + selectionOrder;
+  return effDepth * 1000 + slotBias * 100 + selectionOrder;
 }
 
 export interface LayeredClearanceResult {
@@ -1234,15 +1570,30 @@ export interface LayeredClearanceResult {
  */
 export function resolveLayeredGarmentClearance(
   layers: FittedGarmentLayer[],
-  bodyAccel: SurfaceAccel
+  bodyAccel: SurfaceAccel,
+  options?: {
+    existingAccels?: Map<string, SurfaceAccel>;
+    fastTouchup?: boolean;
+  }
 ): LayeredClearanceResult {
+  const existingAccels = options?.existingAccels;
+  const fastTouchup = Boolean(options?.fastTouchup);
+  const getOrRefitLayerAccel = (layer: FittedGarmentLayer): SurfaceAccel => {
+    const prev = existingAccels?.get(layer.meshId);
+    if (prev && prev.triangles.length === layer.compactTriangles.length) {
+      refitSurfaceAccel(prev, layer.compactPos);
+      return prev;
+    }
+    return buildSurfaceAccel(layer.compactPos, layer.compactTriangles);
+  };
+
   if (layers.length === 0) {
     return { sortedLayers: [], layerAccels: [], coveredByIndex: [] };
   }
   if (layers.length === 1) {
     return {
       sortedLayers: [...layers],
-      layerAccels: [buildSurfaceAccel(layers[0].compactPos, layers[0].compactTriangles)],
+      layerAccels: [getOrRefitLayerAccel(layers[0])],
       coveredByIndex: [[]],
     };
   }
@@ -1250,7 +1601,7 @@ export function resolveLayeredGarmentClearance(
   const sorted = layers
     .map((layer, idx) => ({
       layer,
-      order: effectiveLayerOrder(layer.mhSlot, layer.zDepth, idx),
+      order: effectiveLayerOrder(layer.mhSlot, layer.zDepth, idx, layer.meshId),
     }))
     .sort((a, b) => a.order - b.order)
     .map((x) => x.layer);
@@ -1258,20 +1609,24 @@ export function resolveLayeredGarmentClearance(
   const layerAccels: SurfaceAccel[] = [];
   const coveredByIndex: number[][] = Array.from({ length: sorted.length }, () => []);
   const adjCache = new Map<string, Int32Array[]>();
+  const hitOuter = createClosestSurfaceHit();
+  const hitBody = createClosestSurfaceHit();
+  const hitIn = createClosestSurfaceHit();
 
   for (let oi = 0; oi < sorted.length; oi++) {
     const current = sorted[oi];
     if (!OCCLUDABLE_SLOTS.has(current.mhSlot)) {
-      layerAccels.push(buildSurfaceAccel(current.compactPos, current.compactTriangles));
+      layerAccels.push(getOrRefitLayerAccel(current));
       continue;
     }
 
     // Tuck earlier low-zDepth footwear upper cuffs (above sole/instep) cleanly beneath
     // overlapping pant/suit legs, plus expand lower pant cuff slightly so socks stay hidden.
-    if (current.mhSlot === 'bottom' || current.mhSlot === 'suit' || current.mhSlot === 'dress') {
-      const outerAccel = buildSurfaceAccel(current.compactPos, current.compactTriangles);
-      const stamps = new Int32Array(outerAccel.triangles.length / 3);
-      const token = { value: 0 };
+    if (
+      !fastTouchup &&
+      (current.mhSlot === 'bottom' || current.mhSlot === 'suit' || current.mhSlot === 'dress')
+    ) {
+      const outerAccel = getOrRefitLayerAccel(current);
       let outerMinY = Infinity;
       for (let i = 1; i < current.compactPos.length; i += 3) {
         if (current.compactPos[i] < outerMinY) outerMinY = current.compactPos[i];
@@ -1288,8 +1643,6 @@ export function resolveLayeredGarmentClearance(
         const ip = inner.compactPos;
         const ivCount = ip.length / 3;
         const innerNorms = computeCompactSmoothNormals(ip, inner.compactTriangles);
-        const bodyStamps = new Int32Array(bodyAccel.triangles.length / 3);
-        const bodyToken = { value: 0 };
         let touched = false;
         const snapshotBeforeTuck = ip.slice();
 
@@ -1301,19 +1654,21 @@ export function resolveLayeredGarmentClearance(
 
             const px = ip[o];
             const pz = ip[o + 2];
-            const hitOuter = queryClosestSurface(
-              outerAccel,
-              px,
-              py,
-              pz,
-              0.058,
-              stamps,
-              token,
-              innerNorms[o],
-              innerNorms[o + 1],
-              innerNorms[o + 2]
-            );
-            if (!hitOuter) continue;
+            if (
+              !queryClosestSurfaceInto(
+                outerAccel,
+                px,
+                py,
+                pz,
+                0.058,
+                hitOuter,
+                innerNorms[o],
+                innerNorms[o + 1],
+                innerNorms[o + 2]
+              )
+            ) {
+              continue;
+            }
 
             const signedOuter =
               (px - hitOuter.qx) * hitOuter.nx +
@@ -1325,21 +1680,20 @@ export function resolveLayeredGarmentClearance(
                 py >= fullInsideY
                   ? 1
                   : Math.max(0, Math.min(1, (py - taperStartY) / Math.max(1e-4, fullInsideY - taperStartY)));
-              const hitBody = queryClosestSurface(
+              const hasBody = queryClosestSurfaceInto(
                 bodyAccel,
                 px,
                 py,
                 pz,
                 0.042,
-                bodyStamps,
-                bodyToken,
+                hitBody,
                 innerNorms[o],
                 innerNorms[o + 1],
                 innerNorms[o + 2]
               );
-              const tx = hitBody ? hitBody.qx - hitBody.nx * 0.0005 : hitOuter.qx - hitOuter.nx * 0.008;
-              const ty = hitBody ? hitBody.qy - hitBody.ny * 0.0005 : hitOuter.qy - hitOuter.ny * 0.008;
-              const tz = hitBody ? hitBody.qz - hitBody.nz * 0.0005 : hitOuter.qz - hitOuter.nz * 0.008;
+              const tx = hasBody ? hitBody.qx - hitBody.nx * 0.0005 : hitOuter.qx - hitOuter.nx * 0.008;
+              const ty = hasBody ? hitBody.qy - hitBody.ny * 0.0005 : hitOuter.qy - hitOuter.ny * 0.008;
+              const tz = hasBody ? hitBody.qz - hitBody.nz * 0.0005 : hitOuter.qz - hitOuter.nz * 0.008;
               ip[o] = px * (1 - t) + tx * t;
               ip[o + 1] = py * (1 - t) + ty * t;
               ip[o + 2] = pz * (1 - t) + tz * t;
@@ -1360,12 +1714,10 @@ export function resolveLayeredGarmentClearance(
         const cp = current.compactPos;
         const snapshotBeforeCuffLift = cp.slice();
         const cvCount = cp.length / 3;
-        const innerAccel = touched
-          ? buildSurfaceAccel(inner.compactPos, inner.compactTriangles)
-          : layerAccels[ii];
-        layerAccels[ii] = innerAccel;
-        const iStamps = new Int32Array(innerAccel.triangles.length / 3);
-        const iToken = { value: 0 };
+        const innerAccel = layerAccels[ii];
+        if (touched) {
+          refitSurfaceAccel(innerAccel, inner.compactPos);
+        }
         let outerMoved = false;
         for (let vi = 0; vi < cvCount; vi++) {
           const o = vi * 3;
@@ -1373,8 +1725,7 @@ export function resolveLayeredGarmentClearance(
           if (py < 0.04 || py > 0.30) continue;
           const px = cp[o];
           const pz = cp[o + 2];
-          const hitIn = queryClosestSurface(innerAccel, px, py, pz, 0.038, iStamps, iToken);
-          if (!hitIn) continue;
+          if (!queryClosestSurfaceInto(innerAccel, px, py, pz, 0.038, hitIn)) continue;
           const signedIn =
             (px - hitIn.qx) * hitIn.nx +
             (py - hitIn.qy) * hitIn.ny +
@@ -1391,7 +1742,7 @@ export function resolveLayeredGarmentClearance(
           restoreFlippedTriangleVertices(cp, current.compactTriangles, snapshotBeforeCuffLift);
         }
         if (outerMoved && current.mhSlot !== 'dress') {
-          let adj = adjCache.get(current.meshId);
+          let adj = current.adjacency ?? adjCache.get(current.meshId);
           if (!adj) {
             adj = buildAdjacency(cvCount, current.compactTriangles);
             adjCache.set(current.meshId, adj);
@@ -1403,7 +1754,9 @@ export function resolveLayeredGarmentClearance(
             0.0085,
             0.038,
             adj,
-            false
+            false,
+            false,
+            0.016
           );
         }
       }
@@ -1421,7 +1774,7 @@ export function resolveLayeredGarmentClearance(
         continue;
       }
       coveredByIndex[oi].push(ii);
-      let adj = adjCache.get(current.meshId);
+      let adj = current.adjacency ?? adjCache.get(current.meshId);
       if (!adj) {
         adj = buildAdjacency(current.compactPos.length / 3, current.compactTriangles);
         adjCache.set(current.meshId, adj);
@@ -1429,13 +1782,15 @@ export function resolveLayeredGarmentClearance(
       const isCoarseInner = inner.compactTriangles.length / 3 < 1000;
       const gap =
         current.mhSlot === 'gloves' || current.mhSlot === 'footwear'
-          ? 0.0030
+          ? 0.0032
           : current.mhSlot === 'dress'
             ? 0.0090
-            : isCoarseInner
-              ? 0.0070
-              : 0.0055;
-      const prox = current.mhSlot === 'dress' ? 0.075 : 0.045;
+            : current.mhSlot === 'top' && inner.mhSlot === 'bottom'
+              ? 0.0068
+              : isCoarseInner
+                ? 0.0070
+                : 0.0055;
+      const prox = current.mhSlot === 'dress' ? 0.075 : 0.055;
       enforceMinimumSurfaceClearance(
         current.compactPos,
         current.compactTriangles,
@@ -1443,11 +1798,13 @@ export function resolveLayeredGarmentClearance(
         gap,
         prox,
         adj,
-        current.mhSlot === 'footwear'
+        current.mhSlot === 'footwear',
+        fastTouchup,
+        current.mhSlot === 'dress' ? 0.022 : 0.016
       );
     }
 
-    layerAccels.push(buildSurfaceAccel(current.compactPos, current.compactTriangles));
+    layerAccels.push(getOrRefitLayerAccel(current));
   }
 
   return { sortedLayers: sorted, layerAccels, coveredByIndex };
@@ -1482,7 +1839,8 @@ export function transferGarmentCompactWeightMaps(
   bodyAccel: SurfaceAccel,
   mhSlot: MhPackSlotId,
   precomputedMhcloMaps?: Array<Map<number, number>>,
-  innerWeightSurfaces?: ReadonlyArray<InnerWeightSurface>
+  innerWeightSurfaces?: ReadonlyArray<InnerWeightSurface>,
+  precomputedAdjacency?: Int32Array[]
 ): Array<Map<number, number>> {
   const mhcloMaps =
     precomputedMhcloMaps ??
@@ -1496,15 +1854,14 @@ export function transferGarmentCompactWeightMaps(
   const gNorms = computeCompactSmoothNormals(compactPos, compactTriangles);
   const out: Array<Map<number, number>> = new Array(vCount);
   const distToBody = new Float32Array(vCount);
-  const stamps = new Int32Array(bodyAccel.triangles.length / 3);
-  const token = { value: 0 };
-
-  const innerStamps = innerWeightSurfaces?.map((s) => new Int32Array(s.accel.triangles.length / 3));
-  const innerTokens = innerWeightSurfaces?.map(() => ({ value: 0 }));
+  const bodyHit = createClosestSurfaceHit();
+  const innerHit = createClosestSurfaceHit();
+  const bestInnerHitCopy = createClosestSurfaceHit();
 
   const bodyWeights = surface.compactWeights;
   const bodyTris = bodyAccel.triangles;
 
+  const bodyQueryRadius = mhSlot === 'dress' || mhSlot === 'suit' ? 0.24 : 0.14;
   for (let vi = 0; vi < vCount; vi++) {
     const o = vi * 3;
     const px = compactPos[o];
@@ -1514,14 +1871,13 @@ export function transferGarmentCompactWeightMaps(
     const pny = gNorms[o + 1];
     const pnz = gNorms[o + 2];
 
-    const bodyHit = queryClosestSurface(
+    const hasBodyHit = queryClosestSurfaceInto(
       bodyAccel,
       px,
       py,
       pz,
-      0.26,
-      stamps,
-      token,
+      bodyQueryRadius,
+      bodyHit,
       pnx,
       pny,
       pnz
@@ -1530,49 +1886,57 @@ export function transferGarmentCompactWeightMaps(
     // Prefer an already-weighted inner garment surface when closer than the bare body
     // (e.g. a flowing dress draped over cargo pants) so inner & outer layers deform identically.
     let bestInnerSurface: InnerWeightSurface | null = null;
-    let bestInnerHit: ClosestSurfaceHit | null = null;
-    let bestInnerDistSq = bodyHit ? bodyHit.distSq : 0.14 * 0.14;
+    let hasBestInnerHit = false;
+    let bestInnerDistSq = hasBodyHit ? bodyHit.distSq : 0.14 * 0.14;
 
-    if (innerWeightSurfaces && innerStamps && innerTokens) {
+    if (innerWeightSurfaces && (!hasBodyHit || bodyHit.distSq > 0.007 * 0.007)) {
+      const innerQueryRadius = hasBodyHit ? Math.min(0.12, Math.sqrt(bodyHit.distSq)) : 0.12;
       for (let si = 0; si < innerWeightSurfaces.length; si++) {
         const iSurf = innerWeightSurfaces[si];
-        const iHit = queryClosestSurface(
-          iSurf.accel,
-          px,
-          py,
-          pz,
-          0.12,
-          innerStamps[si],
-          innerTokens[si],
-          pnx,
-          pny,
-          pnz
-        );
-        if (!iHit) continue;
-        const dot = iHit.nx * pnx + iHit.ny * pny + iHit.nz * pnz;
-        if (dot >= 0.25 && iHit.distSq < bestInnerDistSq) {
-          bestInnerDistSq = iHit.distSq;
+        if (
+          !queryClosestSurfaceInto(
+            iSurf.accel,
+            px,
+            py,
+            pz,
+            innerQueryRadius,
+            innerHit,
+            pnx,
+            pny,
+            pnz
+          )
+        ) {
+          continue;
+        }
+        const dot = innerHit.nx * pnx + innerHit.ny * pny + innerHit.nz * pnz;
+        if (dot >= 0.25 && innerHit.distSq < bestInnerDistSq) {
+          bestInnerDistSq = innerHit.distSq;
           bestInnerSurface = iSurf;
-          bestInnerHit = iHit;
+          hasBestInnerHit = true;
+          bestInnerHitCopy.triIndex = innerHit.triIndex;
+          bestInnerHitCopy.distSq = innerHit.distSq;
+          bestInnerHitCopy.b0 = innerHit.b0;
+          bestInnerHitCopy.b1 = innerHit.b1;
+          bestInnerHitCopy.b2 = innerHit.b2;
         }
       }
     }
 
-    if (bestInnerHit && bestInnerSurface) {
+    if (hasBestInnerHit && bestInnerSurface) {
       const iTris = bestInnerSurface.accel.triangles;
-      const ia = iTris[bestInnerHit.triIndex * 3];
-      const ib = iTris[bestInnerHit.triIndex * 3 + 1];
-      const ic = iTris[bestInnerHit.triIndex * 3 + 2];
+      const ia = iTris[bestInnerHitCopy.triIndex * 3];
+      const ib = iTris[bestInnerHitCopy.triIndex * 3 + 1];
+      const ic = iTris[bestInnerHitCopy.triIndex * 3 + 2];
       const surfaceMap = new Map<number, number>();
-      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ia], bestInnerHit.b0);
-      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ib], bestInnerHit.b1);
-      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ic], bestInnerHit.b2);
-      distToBody[vi] = bodyHit ? Math.sqrt(bodyHit.distSq) : Math.sqrt(bestInnerDistSq);
+      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ia], bestInnerHitCopy.b0);
+      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ib], bestInnerHitCopy.b1);
+      addWeightedMap(surfaceMap, bestInnerSurface.weightMaps[ic], bestInnerHitCopy.b2);
+      distToBody[vi] = hasBodyHit ? Math.sqrt(bodyHit.distSq) : Math.sqrt(bestInnerDistSq);
       out[vi] = surfaceMap;
       continue;
     }
 
-    if (!bodyHit) {
+    if (!hasBodyHit) {
       distToBody[vi] = 0.26;
       out[vi] = mhcloMaps[vi] ?? new Map();
       continue;
@@ -1614,7 +1978,7 @@ export function transferGarmentCompactWeightMaps(
   // neighbouring garment vertices jump between bones at blend zones (armpit, bust side,
   // hip crease, ankle), tearing the cloth apart under those bones' rotations. Two gentle
   // Laplacian passes restore the body's own smooth weight gradient on the garment surface.
-  const garmentAdjacency = buildAdjacency(vCount, compactTriangles);
+  const garmentAdjacency = precomputedAdjacency ?? buildAdjacency(vCount, compactTriangles);
   let smoothedMaps = out;
   for (let pass = 0; pass < 2; pass++) {
     const nextMaps: Array<Map<number, number>> = new Array(vCount);
@@ -1673,7 +2037,7 @@ export function transferGarmentCompactWeightMaps(
   return smoothedMaps;
 }
 
-function packCompactTop4(
+export function packCompactTop4(
   maps: ReadonlyArray<Map<number, number>>
 ): { idx: Uint16Array; wgt: Float32Array } {
   const count = maps.length;
@@ -1784,16 +2148,26 @@ function mapPosedDeltaToBind(
   ];
 }
 
+export interface PosedClearanceBodyOverride {
+  positions: Float32Array;
+  triangles: Uint32Array;
+  packedWeights: { idx: Uint16Array; wgt: Float32Array };
+  /** Optional cached BVH topology to clone & refit instead of rebuilding from scratch. */
+  templateAccel?: SurfaceAccel;
+}
+
 /**
- * Evaluates representative joint-flexion test poses (relaxed arms-down neutral, crouch flexion,
- * and stride) in compact space to catch LBS crease collapse & coarse triangle chord pokes at
- * armpits, shoulders, glutes, and knees, lifting affected garment vertices cleanly back in bind space.
+ * Evaluates representative joint-flexion test poses (slouched neutral, max deep crouch,
+ * asymmetric run contact & flight, abducted arms, and torso twist + step-up) in compact
+ * space to catch LBS crease collapse & coarse triangle chord pokes at armpits, shoulders,
+ * glutes, and knees, lifting affected garment vertices cleanly back in bind space.
  */
 export function resolvePosedGarmentClearance(
   layers: FittedGarmentLayer[],
   support: Hm08BodySupport,
   bodyAccel: SurfaceAccel,
-  rig: HumanoidRig
+  rig: HumanoidRig,
+  posedBodyOverride?: PosedClearanceBodyOverride
 ): boolean {
   const surface = support.bodySurface;
   if (!surface || surface.compactWeights.length === 0 || layers.length === 0) return false;
@@ -1805,22 +2179,40 @@ export function resolvePosedGarmentClearance(
         l.mhSlot === 'bottom' ||
         l.mhSlot === 'dress' ||
         l.mhSlot === 'suit' ||
-        l.mhSlot === 'underwear')
+        l.mhSlot === 'underwear' ||
+        l.mhSlot === 'footwear')
   );
   if (clothLayers.length === 0) return false;
 
   const snap = captureRigPose(rig);
   const boneCount = rig.skeleton.bones.length;
   const boneMats = new Float32Array(boneCount * 16);
-  const bodyPacked = packCompactTop4(surface.compactWeights);
-  const bodyBindPos = surface.positions;
+  const bodyBindPos = posedBodyOverride ? posedBodyOverride.positions : surface.positions;
+  const bodyTris = posedBodyOverride ? posedBodyOverride.triangles : surface.triangles;
+  const bodyPacked = posedBodyOverride
+    ? posedBodyOverride.packedWeights
+    : packCompactTop4(surface.compactWeights);
   const layerPacked = clothLayers.map((l) => packCompactTop4(l.weightMaps!));
-  const layerAdj = clothLayers.map((l) => buildAdjacency(l.compactPos.length / 3, l.compactTriangles));
+  const layerAdj = clothLayers.map(
+    (l) => l.adjacency ?? buildAdjacency(l.compactPos.length / 3, l.compactTriangles)
+  );
   const maxPushDeltas = clothLayers.map((l) => new Float32Array(l.compactPos.length));
   const layerMoved = new Uint8Array(clothLayers.length);
 
+  // Reusable per-pose scratch buffers (zero per-pose TypedArray allocations).
+  const posedBodyPos = new Float32Array(bodyBindPos.length);
+  const layerBindNorms = clothLayers.map((l) =>
+    computeCompactSmoothNormals(l.compactPos, l.compactTriangles)
+  );
+  const layerPosedPos = clothLayers.map((l) => new Float32Array(l.compactPos.length));
+  const layerPosedNorms = clothLayers.map((l) => new Float32Array(l.compactPos.length));
+  const hit = createClosestSurfaceHit();
+  const bindGuardHit = createClosestSurfaceHit();
+
+  // 7 canonical stress poses: starts with exact upright neutral (stride=1 full-mesh check),
+  // followed by slouched arms-down, deep crouch, run phases, abducted arms, and torso twist.
   const testPoses: Array<() => void> = [
-    // 1. Neutral arms-down pose (catches armpit/shoulder/back-scapula pinch vs A-pose)
+    // 1. Exact upright resting neutral pose (matches evaluateRigPose(..., 'neutral'))
     () => {
       for (const b of rig.allBones) b.rotation.set(0, 0, 0);
       rig.upperArmL.rotation.set(0.04, 0, 0.16);
@@ -1830,125 +2222,21 @@ export function resolvePosedGarmentClearance(
       rig.thighL.rotation.set(0, 0, 0.02);
       rig.thighR.rotation.set(0, 0, -0.02);
     },
-    // 2. Deep flexion crouch (catches knee/thigh/glute/belly chord collapse)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.32, 0, 0);
-      rig.chest.rotation.set(0.20, 0, 0);
-      rig.upperArmL.rotation.set(-0.25, 0, 0.22);
-      rig.upperArmR.rotation.set(-0.25, 0, -0.22);
-      rig.forearmL.rotation.set(-0.45, 0, 0);
-      rig.forearmR.rotation.set(-0.45, 0, 0);
-      rig.thighL.rotation.set(-1.18, 0, 0.06);
-      rig.thighR.rotation.set(-1.18, 0, -0.06);
-      rig.shinL.rotation.set(1.38, 0, 0);
-      rig.shinR.rotation.set(1.38, 0, 0);
-    },
-    // 3. Running stride (catches asymmetric thigh/glute/arm swing)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.14, 0.12, 0);
-      rig.upperArmL.rotation.set(-0.65, 0, 0.18);
-      rig.upperArmR.rotation.set(0.55, 0, -0.18);
-      rig.forearmL.rotation.set(-0.85, 0, 0);
-      rig.forearmR.rotation.set(-0.75, 0, 0);
-      rig.thighL.rotation.set(-0.75, 0, 0.03);
-      rig.thighR.rotation.set(0.58, 0, -0.03);
-      rig.shinL.rotation.set(0.35, 0, 0);
-      rig.shinR.rotation.set(0.95, 0, 0);
-    },
-    // 4. Mirrored stride (opposite gait phase: crotch/sleeve stress flips sides)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.14, -0.12, 0);
-      rig.upperArmL.rotation.set(0.55, 0, 0.18);
-      rig.upperArmR.rotation.set(-0.65, 0, -0.18);
-      rig.forearmL.rotation.set(-0.75, 0, 0);
-      rig.forearmR.rotation.set(-0.85, 0, 0);
-      rig.thighL.rotation.set(0.58, 0, 0.03);
-      rig.thighR.rotation.set(-0.75, 0, -0.03);
-      rig.shinL.rotation.set(0.95, 0, 0);
-      rig.shinR.rotation.set(0.35, 0, 0);
-    },
-    // 5. Arms abducted + elbows flexed (sleeve/armpit/shoulder-blend stress)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.upperArmL.rotation.set(-0.15, 0, 0.85);
-      rig.upperArmR.rotation.set(-0.15, 0, -0.85);
-      rig.forearmL.rotation.set(-0.90, 0, 0);
-      rig.forearmR.rotation.set(-0.90, 0, 0);
-      rig.thighL.rotation.set(-0.10, 0, 0.10);
-      rig.thighR.rotation.set(0.08, 0, -0.10);
-    },
-    // 6. Deep crouch variant (thigh flexion beyond Cinevva crouch clips)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.45, 0, 0);
-      rig.chest.rotation.set(0.25, 0, 0);
-      rig.upperArmL.rotation.set(-0.35, 0, 0.25);
-      rig.upperArmR.rotation.set(-0.35, 0, -0.25);
-      rig.forearmL.rotation.set(-0.60, 0, 0);
-      rig.forearmR.rotation.set(-0.60, 0, 0);
-      rig.thighL.rotation.set(-1.45, 0, 0.07);
-      rig.thighR.rotation.set(-1.45, 0, -0.07);
-      rig.shinL.rotation.set(1.60, 0, 0);
-      rig.shinR.rotation.set(1.60, 0, 0);
-    },
-    // 6b. Slouched neutral (posture offset bends spine/chest over the belly and bust)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.12, 0, 0);
-      rig.chest.rotation.set(0.08, 0, 0);
-      rig.upperArmL.rotation.set(0.04, 0, 0.17);
-      rig.upperArmR.rotation.set(0.04, 0, -0.17);
-      rig.forearmL.rotation.set(-0.18, 0, 0);
-      rig.forearmR.rotation.set(-0.18, 0, 0);
-      rig.thighL.rotation.set(0, 0, 0.02);
-      rig.thighR.rotation.set(0, 0, -0.02);
-    },
-    // 7. Single-leg step-up (deep one-sided hip/knee flexion + pelvis tilt)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.22, 0, 0.06);
-      rig.chest.rotation.set(0.08, 0, 0);
-      rig.upperArmL.rotation.set(-0.35, 0, 0.20);
-      rig.upperArmR.rotation.set(0.30, 0, -0.20);
-      rig.forearmL.rotation.set(-0.55, 0, 0);
-      rig.forearmR.rotation.set(-0.40, 0, 0);
-      rig.thighL.rotation.set(-1.35, 0, 0.08);
-      rig.thighR.rotation.set(0.12, 0, -0.04);
-      rig.shinL.rotation.set(1.25, 0, 0);
-      rig.shinR.rotation.set(0.18, 0, 0);
-    },
-    // 8. Torso twist with flexed arms (sword swing: sleeve/armpit/bust shear)
-    () => {
-      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.10, 0.45, 0);
-      rig.chest.rotation.set(0.06, 0.30, 0);
-      rig.upperArmL.rotation.set(-1.15, 0, 0.55);
-      rig.upperArmR.rotation.set(-0.55, 0, -0.35);
-      rig.forearmL.rotation.set(-0.50, 0, 0);
-      rig.forearmR.rotation.set(-0.65, 0, 0);
-      rig.thighL.rotation.set(-0.55, 0, 0.05);
-      rig.thighR.rotation.set(0.35, 0, -0.05);
-      rig.shinL.rotation.set(0.45, 0, 0);
-      rig.shinR.rotation.set(0.70, 0, 0);
-    },
-    // 9. Deep crouch (thighs horizontal inside skirt/pant cones, belly folded over pelvis)
+    // 2. Max deep crouch (thighs horizontal inside skirt/pant cones, belly folded over pelvis)
     () => {
       for (const b of rig.allBones) b.rotation.set(0, 0, 0);
       rig.spine.rotation.set(0.45, 0, 0);
       rig.chest.rotation.set(0.28, 0, 0);
-      rig.upperArmL.rotation.set(-0.45, 0, 0.25);
-      rig.upperArmR.rotation.set(-0.45, 0, -0.25);
+      rig.upperArmL.rotation.set(-0.42, 0, 0.25);
+      rig.upperArmR.rotation.set(-0.42, 0, -0.25);
       rig.forearmL.rotation.set(-0.60, 0, 0);
       rig.forearmR.rotation.set(-0.60, 0, 0);
       rig.thighL.rotation.set(-1.45, 0, 0.08);
       rig.thighR.rotation.set(-1.45, 0, -0.08);
-      rig.shinL.rotation.set(1.55, 0, 0);
-      rig.shinR.rotation.set(1.55, 0, 0);
+      rig.shinL.rotation.set(1.60, 0, 0);
+      rig.shinR.rotation.set(1.60, 0, 0);
     },
-    // 10. Run contact phase (front leg planted bent, trail leg extended, arms cocked)
+    // 3. Run contact phase (L leg forward, R trail leg folded deep, arms cocked)
     () => {
       for (const b of rig.allBones) b.rotation.set(0, 0, 0);
       rig.spine.rotation.set(0.18, -0.18, 0);
@@ -1962,7 +2250,7 @@ export function resolvePosedGarmentClearance(
       rig.shinL.rotation.set(0.55, 0, 0);
       rig.shinR.rotation.set(1.85, 0, 0);
     },
-    // 11. Run flight phase (both knees folding, one heel kicking up behind)
+    // 4. Mirrored run flight phase (R leg forward, L trail leg folded deep, opposite arm swing)
     () => {
       for (const b of rig.allBones) b.rotation.set(0, 0, 0);
       rig.spine.rotation.set(0.20, 0.16, 0);
@@ -1976,64 +2264,135 @@ export function resolvePosedGarmentClearance(
       rig.shinL.rotation.set(1.95, 0, 0);
       rig.shinR.rotation.set(0.45, 0, 0);
     },
-    // 12. Walk passing phase (swing leg knee bent mid-pass, stance leg straight)
+    // 5. Arms abducted + elbows flexed (sleeve/armpit/shoulder-blend stress)
     () => {
       for (const b of rig.allBones) b.rotation.set(0, 0, 0);
-      rig.spine.rotation.set(0.06, 0.10, 0);
-      rig.upperArmL.rotation.set(-0.45, 0, 0.16);
-      rig.upperArmR.rotation.set(0.40, 0, -0.16);
-      rig.forearmL.rotation.set(-0.35, 0, 0);
-      rig.forearmR.rotation.set(-0.30, 0, 0);
-      rig.thighL.rotation.set(-0.15, 0, 0.03);
-      rig.thighR.rotation.set(0.38, 0, -0.03);
-      rig.shinL.rotation.set(0.95, 0, 0);
-      rig.shinR.rotation.set(0.08, 0, 0);
+      rig.upperArmL.rotation.set(-0.15, 0, 0.85);
+      rig.upperArmR.rotation.set(-0.15, 0, -0.85);
+      rig.forearmL.rotation.set(-0.90, 0, 0);
+      rig.forearmR.rotation.set(-0.90, 0, 0);
+      rig.thighL.rotation.set(-0.10, 0, 0.10);
+      rig.thighR.rotation.set(0.08, 0, -0.10);
+    },
+    // 6. Torso twist + single-leg step-up (armpit/bust shear + deep one-sided hip flexion)
+    () => {
+      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0.20, 0.45, 0.06);
+      rig.chest.rotation.set(0.08, 0.30, 0);
+      rig.upperArmL.rotation.set(-1.15, 0, 0.55);
+      rig.upperArmR.rotation.set(-0.55, 0, -0.35);
+      rig.forearmL.rotation.set(-0.55, 0, 0);
+      rig.forearmR.rotation.set(-0.65, 0, 0);
+      rig.thighL.rotation.set(-1.35, 0, 0.08);
+      rig.thighR.rotation.set(0.25, 0, -0.05);
+      rig.shinL.rotation.set(1.25, 0, 0);
+      rig.shinR.rotation.set(0.45, 0, 0);
+    },
+    // 7. Slouched tight arms-down (extreme armpit/collar/chest compression)
+    () => {
+      for (const b of rig.allBones) b.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0.12, 0, 0);
+      rig.chest.rotation.set(0.08, 0, 0);
+      rig.upperArmL.rotation.set(0.04, 0, 0.12);
+      rig.upperArmR.rotation.set(0.04, 0, -0.12);
+      rig.forearmL.rotation.set(-0.18, 0, 0);
+      rig.forearmR.rotation.set(-0.18, 0, 0);
+      rig.thighL.rotation.set(0, 0, 0.02);
+      rig.thighR.rotation.set(0, 0, -0.02);
     },
   ];
 
   try {
-    const bodyTris = surface.triangles;
-    const stamps = new Int32Array(bodyTris.length / 3);
-    const token = { value: 0 };
+    // Reuse existing BVH topology (clone bounds only) instead of rebuilding the tree from scratch.
+    const posedBodyAccel: SurfaceAccel = posedBodyOverride
+      ? posedBodyOverride.templateAccel
+        ? cloneSurfaceAccelForRefit(posedBodyOverride.templateAccel)
+        : buildSurfaceAccel(bodyBindPos, bodyTris, undefined, 0.025, false)
+      : cloneSurfaceAccelForRefit(bodyAccel);
 
-    // One tree topology (from the bind pose) refitted per test pose: far cheaper than a rebuild.
-    let posedBodyAccel: SurfaceAccel | null = null;
     for (let pi = 0; pi < testPoses.length; pi++) {
       testPoses[pi]();
       computeSkeletonBoneMatrices(rig, boneMats);
-      const posedPos = new Float32Array(bodyBindPos.length);
-      skinCompactPositions(bodyBindPos, bodyPacked.idx, bodyPacked.wgt, boneMats, posedPos);
-      if (!posedBodyAccel) {
-        posedBodyAccel = buildSurfaceAccel(bodyBindPos, bodyTris, undefined, 0.014, false);
-      }
-      refitSurfaceAccel(posedBodyAccel, posedPos);
+      skinCompactPositions(bodyBindPos, bodyPacked.idx, bodyPacked.wgt, boneMats, posedBodyPos);
+      refitSurfaceAccel(posedBodyAccel, posedBodyPos);
 
       for (let li = 0; li < clothLayers.length; li++) {
         const layer = clothLayers[li];
         const minClear = CLEARANCE_BY_SLOT[layer.mhSlot] ?? 0.0044;
         const bindPos = layer.compactPos;
         const vCount = bindPos.length / 3;
-        const posedPos = new Float32Array(bindPos.length);
+        const posedPos = layerPosedPos[li];
+        const posedNorms = layerPosedNorms[li];
         skinCompactPositions(bindPos, layerPacked[li].idx, layerPacked[li].wgt, boneMats, posedPos);
-        const posedNorms = computeCompactSmoothNormals(posedPos, layer.compactTriangles);
+        computeCompactSmoothNormalsInto(posedPos, layer.compactTriangles, posedNorms);
         const outDeltas = maxPushDeltas[li];
+        const isSkirtSlot = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
+        const isFootSlot = layer.mhSlot === 'footwear';
+        const capMm = isSkirtSlot ? 0.050 : isFootSlot ? 0.036 : 0.042;
+        const vertQueryRadius = isSkirtSlot ? 0.095 : isFootSlot ? 0.055 : 0.065;
+        const vertMinSigned = isSkirtSlot ? -0.085 : isFootSlot ? -0.050 : -0.058;
+        const maxTangent = isSkirtSlot ? 0.038 : isFootSlot ? 0.026 : 0.028;
+        const maxTangentSq = maxTangent * maxTangent;
+        const maxRestDist = isSkirtSlot ? 0.22 : layer.mhSlot === 'bottom' ? 0.16 : 0.14;
+        const maxRestDistSq = maxRestDist * maxRestDist;
+        const packedIdx = layerPacked[li].idx;
+        const packedWgt = layerPacked[li].wgt;
+
+        const guardBindPushAgainstBody = (
+          vi: number,
+          dx: number,
+          dy: number,
+          dz: number
+        ): [number, number, number] => {
+          const bo = vi * 3;
+          const bx = bindPos[bo], by = bindPos[bo + 1], bz = bindPos[bo + 2];
+          const bNorm = layerBindNorms[li];
+          const bnx = bNorm[bo], bny = bNorm[bo + 1], bnz = bNorm[bo + 2];
+          if (
+            !queryClosestSurfaceInto(bodyAccel, bx, by, bz, 0.055, bindGuardHit, bnx, bny, bnz)
+          ) {
+            return [dx, dy, dz];
+          }
+          const bDot = bnx * bindGuardHit.nx + bny * bindGuardHit.ny + bnz * bindGuardHit.nz;
+          const oldSd =
+            (bx - bindGuardHit.qx) * bindGuardHit.nx +
+            (by - bindGuardHit.qy) * bindGuardHit.ny +
+            (bz - bindGuardHit.qz) * bindGuardHit.nz;
+          const bTanSq = Math.max(0, bindGuardHit.distSq - oldSd * oldSd);
+          if (bDot < 0.20 || bTanSq > 0.025 * 0.025) return [dx, dy, dz];
+          const newSd =
+            oldSd + dx * bindGuardHit.nx + dy * bindGuardHit.ny + dz * bindGuardHit.nz;
+          const floorSd = Math.min(oldSd, minClear * 0.65);
+          if (newSd >= floorSd) return [dx, dy, dz];
+          const fix = floorSd - newSd;
+          return [
+            dx + bindGuardHit.nx * fix,
+            dy + bindGuardHit.ny * fix,
+            dz + bindGuardHit.nz * fix,
+          ];
+        };
 
         const recordBindPush = (vi: number, px: number, py: number, pz: number) => {
-          const [bdx, bdy, bdz] = mapPosedDeltaToBind(
-            layerPacked[li].idx,
-            layerPacked[li].wgt,
+          const rawBind = mapPosedDeltaToBind(
+            packedIdx,
+            packedWgt,
             vi,
             boneMats,
             px,
             py,
             pz
           );
+          const [bdx, bdy, bdz] = guardBindPushAgainstBody(
+            vi,
+            rawBind[0],
+            rawBind[1],
+            rawBind[2]
+          );
           const bo = vi * 3;
-          const prevSq = outDeltas[bo] ** 2 + outDeltas[bo + 1] ** 2 + outDeltas[bo + 2] ** 2;
+          const prevSq = outDeltas[bo] * outDeltas[bo] + outDeltas[bo + 1] * outDeltas[bo + 1] + outDeltas[bo + 2] * outDeltas[bo + 2];
           const newSq = bdx * bdx + bdy * bdy + bdz * bdz;
           if (newSq > prevSq) {
             const mag = Math.sqrt(newSq);
-            const capMm = layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.045 : 0.028;
             const cap = mag > capMm ? capMm / mag : 1;
             outDeltas[bo] = bdx * cap;
             outDeltas[bo + 1] = bdy * cap;
@@ -2042,141 +2401,206 @@ export function resolvePosedGarmentClearance(
           }
         };
 
-        // Stride-2 sampling: pushes are smoothed over adjacency afterwards, so
-        // evaluating every second vertex captures the same crease violations
-        // at roughly half the closest-surface query cost.
-        for (let vi = 0; vi < vCount; vi += 2) {
+        // Evaluate 100% of vertices on default upright neutral pose (pi === 0);
+        // staggered stride-2 sampling across the remaining 6 stress poses.
+        const vertStride = pi === 0 ? 1 : 2;
+        const vertStart = pi === 0 ? 0 : (pi & 1);
+        for (let vi = vertStart; vi < vCount; vi += vertStride) {
           const o = vi * 3;
           const gx = posedPos[o];
           const gy = posedPos[o + 1];
           const gz = posedPos[o + 2];
-          const isSkirtSlot = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
-          const hit = queryClosestSurface(
-            posedBodyAccel,
-            gx,
-            gy,
-            gz,
-            isSkirtSlot ? 0.085 : 0.045,
-            stamps,
-            token,
-            posedNorms[o],
-            posedNorms[o + 1],
-            posedNorms[o + 2]
-          );
-          if (!hit) continue;
+          if (
+            !queryClosestSurfaceInto(
+              posedBodyAccel,
+              gx,
+              gy,
+              gz,
+              vertQueryRadius,
+              hit,
+              posedNorms[o],
+              posedNorms[o + 1],
+              posedNorms[o + 2]
+            )
+          ) {
+            continue;
+          }
           const dot = posedNorms[o] * hit.nx + posedNorms[o + 1] * hit.ny + posedNorms[o + 2] * hit.nz;
+          if (dot < -0.10) continue;
           const signed = (gx - hit.qx) * hit.nx + (gy - hit.qy) * hit.ny + (gz - hit.qz) * hit.nz;
-          if (signed >= minClear || signed < (isSkirtSlot ? -0.080 : -0.042)) continue;
+          if (signed >= minClear || signed < vertMinSigned) continue;
           const tangentSq = Math.max(0, hit.distSq - signed * signed);
-          const maxTangent =
-            layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.030 : 0.010;
-          if (tangentSq > maxTangent * maxTangent) continue;
+          if (tangentSq > maxTangentSq) continue;
 
-          // Only fix genuine anatomical crease/chord collapse (rest distance < 8.5cm),
-          // never unrelated self-collisions like thigh hitting a short shirt hem.
-          // Crease folds (crotch, armpit) have low normal alignment, so a close
-          // rest pairing (< 7cm) overrides the dot gate.
-          const ia = bodyTris[hit.triIndex * 3] * 3;
-          const ib = bodyTris[hit.triIndex * 3 + 1] * 3;
-          const ic = bodyTris[hit.triIndex * 3 + 2] * 3;
+          const t3 = hit.triIndex * 3;
+          const ia = bodyTris[t3] * 3;
+          const ib = bodyTris[t3 + 1] * 3;
+          const ic = bodyTris[t3 + 2] * 3;
           const rbx = hit.b0 * bodyBindPos[ia] + hit.b1 * bodyBindPos[ib] + hit.b2 * bodyBindPos[ic];
           const rby = hit.b0 * bodyBindPos[ia + 1] + hit.b1 * bodyBindPos[ib + 1] + hit.b2 * bodyBindPos[ic + 1];
           const rbz = hit.b0 * bodyBindPos[ia + 2] + hit.b1 * bodyBindPos[ib + 2] + hit.b2 * bodyBindPos[ic + 2];
-          const restDistSq =
-            (rbx - bindPos[o]) ** 2 + (rby - bindPos[o + 1]) ** 2 + (rbz - bindPos[o + 2]) ** 2;
-          // Flexed thighs intrude into pelvis panels from far bind positions, so bottoms
-          // need a wider rest pairing than tops while the dot gate still rejects unrelated hits.
-          const maxRestDist =
-            layer.mhSlot === 'dress' || layer.mhSlot === 'suit'
-              ? 0.20
-              : layer.mhSlot === 'bottom'
-                ? 0.16
-                : 0.12;
-          if (restDistSq > maxRestDist * maxRestDist) continue;
-          if (dot < 0.35 && restDistSq > 0.070 * 0.070) continue;
+          const dxr = rbx - bindPos[o];
+          const dyr = rby - bindPos[o + 1];
+          const dzr = rbz - bindPos[o + 2];
+          const restDistSq = dxr * dxr + dyr * dyr + dzr * dzr;
+          if (restDistSq > maxRestDistSq) continue;
+          if (dot < 0.20 && restDistSq > 0.085 * 0.085) continue;
 
-          const lift = Math.min(layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.045 : 0.028, minClear - signed);
+          const lift = Math.min(capMm, minClear - signed);
           recordBindPush(vi, hit.nx * lift, hit.ny * lift, hit.nz * lift);
         }
 
-        // Also check coarse triangle centroids in posed space (stride 2;
-        // adjacent triangles share the smoothed push field)
+        // Also check coarse triangle centroids in posed space (all on pi === 0, stride 2 thereafter)
         const cTris = layer.compactTriangles;
-        for (let ti = 0; ti < cTris.length; ti += 6) {
+        const centQueryRadius = isSkirtSlot ? 0.090 : isFootSlot ? 0.050 : 0.060;
+        const centMinSigned = isSkirtSlot ? -0.080 : isFootSlot ? -0.046 : -0.054;
+        const triStep = pi === 0 ? 3 : 6;
+        const triStart = pi === 0 ? 0 : (pi & 1) * 3;
+        for (let ti = triStart; ti < cTris.length; ti += triStep) {
           const i0 = cTris[ti];
           const i1 = cTris[ti + 1];
           const i2 = cTris[ti + 2];
           const a = i0 * 3;
           const b = i1 * 3;
           const c = i2 * 3;
+          const abx = posedPos[b] - posedPos[a];
+          const aby = posedPos[b + 1] - posedPos[a + 1];
+          const abz = posedPos[b + 2] - posedPos[a + 2];
+          const bcx = posedPos[c] - posedPos[b];
+          const bcy = posedPos[c + 1] - posedPos[b + 1];
+          const bcz = posedPos[c + 2] - posedPos[b + 2];
+          const acx = posedPos[c] - posedPos[a];
+          const acy = posedPos[c + 1] - posedPos[a + 1];
+          const acz = posedPos[c + 2] - posedPos[a + 2];
           const edgeSq = Math.max(
-            (posedPos[b] - posedPos[a]) ** 2 + (posedPos[b + 1] - posedPos[a + 1]) ** 2 + (posedPos[b + 2] - posedPos[a + 2]) ** 2,
-            (posedPos[c] - posedPos[b]) ** 2 + (posedPos[c + 1] - posedPos[b + 1]) ** 2 + (posedPos[c + 2] - posedPos[b + 2]) ** 2,
-            (posedPos[a] - posedPos[c]) ** 2 + (posedPos[a + 1] - posedPos[c + 1]) ** 2 + (posedPos[a + 2] - posedPos[c + 2]) ** 2
+            abx * abx + aby * aby + abz * abz,
+            bcx * bcx + bcy * bcy + bcz * bcz,
+            acx * acx + acy * acy + acz * acz
           );
-          if (edgeSq < 0.008 * 0.008) continue;
+          if (edgeSq < 0.022 * 0.022) continue;
 
-          const sx = (posedPos[a] + posedPos[b] + posedPos[c]) / 3;
-          const sy = (posedPos[a + 1] + posedPos[b + 1] + posedPos[c + 1]) / 3;
-          const sz = (posedPos[a + 2] + posedPos[b + 2] + posedPos[c + 2]) / 3;
-          const abx = posedPos[b] - posedPos[a], aby = posedPos[b + 1] - posedPos[a + 1], abz = posedPos[b + 2] - posedPos[a + 2];
-          const acx = posedPos[c] - posedPos[a], acy = posedPos[c + 1] - posedPos[a + 1], acz = posedPos[c + 2] - posedPos[a + 2];
+          const sx = (posedPos[a] + posedPos[b] + posedPos[c]) * (1 / 3);
+          const sy = (posedPos[a + 1] + posedPos[b + 1] + posedPos[c + 1]) * (1 / 3);
+          const sz = (posedPos[a + 2] + posedPos[b + 2] + posedPos[c + 2]) * (1 / 3);
           let tnx = aby * acz - abz * acy;
           let tny = abz * acx - abx * acz;
           let tnz = abx * acy - aby * acx;
-          const tLen = Math.hypot(tnx, tny, tnz);
-          if (tLen < 1e-8) continue;
-          tnx /= tLen; tny /= tLen; tnz /= tLen;
+          const tLenSq = tnx * tnx + tny * tny + tnz * tnz;
+          if (tLenSq < 1e-16) continue;
+          const invTLen = 1 / Math.sqrt(tLenSq);
+          tnx *= invTLen; tny *= invTLen; tnz *= invTLen;
 
-          const isSkirtSlotC = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
-          const hit = queryClosestSurface(
-            posedBodyAccel,
-            sx,
-            sy,
-            sz,
-            isSkirtSlotC ? 0.080 : 0.042,
-            stamps,
-            token,
-            tnx,
-            tny,
-            tnz
-          );
-          if (!hit) continue;
+          if (
+            !queryClosestSurfaceInto(
+              posedBodyAccel,
+              sx,
+              sy,
+              sz,
+              centQueryRadius,
+              hit,
+              tnx,
+              tny,
+              tnz
+            )
+          ) {
+            continue;
+          }
           const signed = (sx - hit.qx) * hit.nx + (sy - hit.qy) * hit.ny + (sz - hit.qz) * hit.nz;
-          if (signed >= minClear || signed < (isSkirtSlotC ? -0.075 : -0.040)) continue;
+          if (signed >= minClear || signed < centMinSigned) continue;
           const tangentSq = Math.max(0, hit.distSq - signed * signed);
-          const maxTangent =
-            layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.030 : 0.010;
-          if (tangentSq > maxTangent * maxTangent) continue;
+          if (tangentSq > maxTangentSq) continue;
 
-          const ia = bodyTris[hit.triIndex * 3] * 3;
-          const ib = bodyTris[hit.triIndex * 3 + 1] * 3;
-          const ic = bodyTris[hit.triIndex * 3 + 2] * 3;
+          const t3 = hit.triIndex * 3;
+          const ia = bodyTris[t3] * 3;
+          const ib = bodyTris[t3 + 1] * 3;
+          const ic = bodyTris[t3 + 2] * 3;
           const rbx = hit.b0 * bodyBindPos[ia] + hit.b1 * bodyBindPos[ib] + hit.b2 * bodyBindPos[ic];
           const rby = hit.b0 * bodyBindPos[ia + 1] + hit.b1 * bodyBindPos[ib + 1] + hit.b2 * bodyBindPos[ic + 1];
           const rbz = hit.b0 * bodyBindPos[ia + 2] + hit.b1 * bodyBindPos[ib + 2] + hit.b2 * bodyBindPos[ic + 2];
-          const rcx = (bindPos[a] + bindPos[b] + bindPos[c]) / 3;
-          const rcy = (bindPos[a + 1] + bindPos[b + 1] + bindPos[c + 1]) / 3;
-          const rcz = (bindPos[a + 2] + bindPos[b + 2] + bindPos[c + 2]) / 3;
-          const centroidRestDistSq = (rbx - rcx) ** 2 + (rby - rcy) ** 2 + (rbz - rcz) ** 2;
-          const maxRestDistC =
-            layer.mhSlot === 'dress' || layer.mhSlot === 'suit'
-              ? 0.20
-              : layer.mhSlot === 'bottom'
-                ? 0.16
-                : 0.12;
-          if (centroidRestDistSq > maxRestDistC * maxRestDistC) continue;
+          const rcx = (bindPos[a] + bindPos[b] + bindPos[c]) * (1 / 3);
+          const rcy = (bindPos[a + 1] + bindPos[b + 1] + bindPos[c + 1]) * (1 / 3);
+          const rcz = (bindPos[a + 2] + bindPos[b + 2] + bindPos[c + 2]) * (1 / 3);
+          const dxc = rbx - rcx;
+          const dyc = rby - rcy;
+          const dzc = rbz - rcz;
+          const centroidRestDistSq = dxc * dxc + dyc * dyc + dzc * dzc;
+          if (centroidRestDistSq > maxRestDistSq) continue;
           if (
-            tnx * hit.nx + tny * hit.ny + tnz * hit.nz < 0.35 &&
-            centroidRestDistSq > 0.070 * 0.070
+            tnx * hit.nx + tny * hit.ny + tnz * hit.nz < 0.20 &&
+            centroidRestDistSq > 0.085 * 0.085
           ) {
             continue;
           }
 
-          const lift = Math.min(layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.045 : 0.028, minClear - signed);
+          const lift = Math.min(capMm, minClear - signed);
           recordBindPush(i0, hit.nx * lift, hit.ny * lift, hit.nz * lift);
           recordBindPush(i1, hit.nx * lift, hit.ny * lift, hit.nz * lift);
           recordBindPush(i2, hit.nx * lift, hit.ny * lift, hit.nz * lift);
+        }
+
+        // In default neutral pose (pi === 0), also sweep posed body vertices against the
+        // garment surface so convex torso/armpit curves cannot poke between sparse cloth vertices.
+        if (pi === 0 && layer.mhSlot !== 'footwear') {
+          const posedGarmentAccel = buildSurfaceAccel(
+            posedPos,
+            cTris,
+            posedNorms,
+            0.032,
+            true
+          );
+          const bDist = posedGarmentAccel.boundarySurfaceDist;
+          if (bDist) {
+            const gBounds = posedGarmentAccel.bvh.nodeBounds;
+            const gMinX = gBounds[0] - 0.045, gMinY = gBounds[1] - 0.045, gMinZ = gBounds[2] - 0.045;
+            const gMaxX = gBounds[3] + 0.045, gMaxY = gBounds[4] + 0.045, gMaxZ = gBounds[5] + 0.045;
+            const bodyVertCount = posedBodyPos.length / 3;
+            const posedBodyNorms = computeCompactSmoothNormals(posedBodyPos, bodyTris);
+            const gHit = createClosestSurfaceHit();
+            for (let bvi = 0; bvi < bodyVertCount; bvi++) {
+              const bo = bvi * 3;
+              const px = posedBodyPos[bo], py = posedBodyPos[bo + 1], pz = posedBodyPos[bo + 2];
+              if (px < gMinX || px > gMaxX || py < gMinY || py > gMaxY || pz < gMinZ || pz > gMaxZ) {
+                continue;
+              }
+              const bnx = posedBodyNorms[bo], bny = posedBodyNorms[bo + 1], bnz = posedBodyNorms[bo + 2];
+              if (!queryClosestSurfaceInto(posedGarmentAccel, px, py, pz, 0.048, gHit, bnx, bny, bnz)) {
+                continue;
+              }
+              if (gHit.nx * bnx + gHit.ny * bny + gHit.nz * bnz < 0.42) continue;
+              const sd = (px - gHit.qx) * gHit.nx + (py - gHit.qy) * gHit.ny + (pz - gHit.qz) * gHit.nz;
+              if (sd <= 0.0005 || sd > 0.045) continue;
+              const tSq = Math.max(0, gHit.distSq - sd * sd);
+              if (tSq > 0.016 * 0.016) continue;
+              const t3 = gHit.triIndex * 3;
+              const gi0 = cTris[t3], gi1 = cTris[t3 + 1], gi2 = cTris[t3 + 2];
+              const sDist = gHit.b0 * bDist[gi0] + gHit.b1 * bDist[gi1] + gHit.b2 * bDist[gi2];
+              if (sDist < 0.024) continue;
+
+              // Guard: only lift if this body vertex was covered in bind pose too
+              // (allow wider 7.5cm bind gap deep inside baggy jackets/polos vs 4.2cm near openings).
+              const brx =
+                gHit.b0 * bindPos[gi0 * 3] + gHit.b1 * bindPos[gi1 * 3] + gHit.b2 * bindPos[gi2 * 3];
+              const bry =
+                gHit.b0 * bindPos[gi0 * 3 + 1] +
+                gHit.b1 * bindPos[gi1 * 3 + 1] +
+                gHit.b2 * bindPos[gi2 * 3 + 1];
+              const brz =
+                gHit.b0 * bindPos[gi0 * 3 + 2] +
+                gHit.b1 * bindPos[gi1 * 3 + 2] +
+                gHit.b2 * bindPos[gi2 * 3 + 2];
+              const bindGapSq =
+                (bodyBindPos[bo] - brx) ** 2 +
+                (bodyBindPos[bo + 1] - bry) ** 2 +
+                (bodyBindPos[bo + 2] - brz) ** 2;
+              const maxBindGap = sDist >= 0.055 ? 0.055 : 0.038;
+              if (bindGapSq > maxBindGap * maxBindGap) continue;
+
+              const lift = Math.min(capMm, minClear + sd);
+              recordBindPush(gi0, gHit.nx * lift, gHit.ny * lift, gHit.nz * lift);
+              recordBindPush(gi1, gHit.nx * lift, gHit.ny * lift, gHit.nz * lift);
+              recordBindPush(gi2, gHit.nx * lift, gHit.ny * lift, gHit.nz * lift);
+            }
+          }
         }
       }
     }
@@ -2189,13 +2613,108 @@ export function resolvePosedGarmentClearance(
     if (!layerMoved[li]) continue;
     anyLayerMoved = true;
     const layer = clothLayers[li];
-    smoothPushOffsets(maxPushDeltas[li], layerAdj[li], 2, 0.38);
+    smoothPushOffsets(maxPushDeltas[li], layerAdj[li], 2, 0.28);
     const snapshotBeforePosedPush = layer.compactPos.slice();
     for (let i = 0; i < layer.compactPos.length; i++) {
       layer.compactPos[i] += maxPushDeltas[li][i];
     }
     restoreFlippedTriangleVertices(layer.compactPos, layer.compactTriangles, snapshotBeforePosedPush);
-    resolveGarmentBodyClearance(layer.compactPos, layer.compactTriangles, layer.mhSlot, bodyAccel);
+    resolveGarmentBodyClearance(layer.compactPos, layer.compactTriangles, layer.mhSlot, bodyAccel, true);
+  }
+
+  // Targeted residual neutral-pose touchup strictly for deep interior high-alignment
+  // armpit/torso regions so smoothing attenuation never leaves interior pokes.
+  try {
+    testPoses[0]();
+    computeSkeletonBoneMatrices(rig, boneMats);
+    skinCompactPositions(bodyBindPos, bodyPacked.idx, bodyPacked.wgt, boneMats, posedBodyPos);
+    const posedBodyNormsResid = computeCompactSmoothNormals(posedBodyPos, bodyTris);
+    const residHit = createClosestSurfaceHit();
+    for (let li = 0; li < clothLayers.length; li++) {
+      const layer = clothLayers[li];
+      if (layer.mhSlot === 'footwear') continue;
+      const bindPos = layer.compactPos;
+      const cTris = layer.compactTriangles;
+      const posedPos = layerPosedPos[li];
+      const posedNorms = layerPosedNorms[li];
+      skinCompactPositions(bindPos, layerPacked[li].idx, layerPacked[li].wgt, boneMats, posedPos);
+      computeCompactSmoothNormalsInto(posedPos, cTris, posedNorms);
+      const accel = buildSurfaceAccel(posedPos, cTris, posedNorms, 0.032, true);
+      const bDist = accel.boundarySurfaceDist;
+      if (!bDist) continue;
+      const minClear = CLEARANCE_BY_SLOT[layer.mhSlot] ?? 0.0044;
+      const capMm = layer.mhSlot === 'dress' || layer.mhSlot === 'suit' ? 0.042 : 0.036;
+      const gBounds = accel.bvh.nodeBounds;
+      const gMinX = gBounds[0] - 0.042, gMinY = gBounds[1] - 0.042, gMinZ = gBounds[2] - 0.042;
+      const gMaxX = gBounds[3] + 0.042, gMaxY = gBounds[4] + 0.042, gMaxZ = gBounds[5] + 0.042;
+      const residDeltas = new Float32Array(bindPos.length);
+      let residMoved = false;
+      const packedIdx = layerPacked[li].idx;
+      const packedWgt = layerPacked[li].wgt;
+      for (let bvi = 0; bvi < posedBodyPos.length / 3; bvi++) {
+        const bo = bvi * 3;
+        const px = posedBodyPos[bo], py = posedBodyPos[bo + 1], pz = posedBodyPos[bo + 2];
+        if (px < gMinX || px > gMaxX || py < gMinY || py > gMaxY || pz < gMinZ || pz > gMaxZ) continue;
+        const bnx = posedBodyNormsResid[bo], bny = posedBodyNormsResid[bo + 1], bnz = posedBodyNormsResid[bo + 2];
+        if (!queryClosestSurfaceInto(accel, px, py, pz, 0.040, residHit, bnx, bny, bnz)) continue;
+        if (residHit.nx * bnx + residHit.ny * bny + residHit.nz * bnz < 0.65) continue;
+        const sd = (px - residHit.qx) * residHit.nx + (py - residHit.qy) * residHit.ny + (pz - residHit.qz) * residHit.nz;
+        if (sd <= 0.001 || sd > 0.036) continue;
+        const tSq = Math.max(0, residHit.distSq - sd * sd);
+        if (tSq > 0.012 * 0.012) continue;
+        const t3 = residHit.triIndex * 3;
+        const gi0 = cTris[t3], gi1 = cTris[t3 + 1], gi2 = cTris[t3 + 2];
+        const sDist = residHit.b0 * bDist[gi0] + residHit.b1 * bDist[gi1] + residHit.b2 * bDist[gi2];
+        if (sDist < 0.065) continue;
+        const brx = residHit.b0 * bindPos[gi0 * 3] + residHit.b1 * bindPos[gi1 * 3] + residHit.b2 * bindPos[gi2 * 3];
+        const bry = residHit.b0 * bindPos[gi0 * 3 + 1] + residHit.b1 * bindPos[gi1 * 3 + 1] + residHit.b2 * bindPos[gi2 * 3 + 1];
+        const brz = residHit.b0 * bindPos[gi0 * 3 + 2] + residHit.b1 * bindPos[gi1 * 3 + 2] + residHit.b2 * bindPos[gi2 * 3 + 2];
+        const bindGapSq = (bodyBindPos[bo] - brx) ** 2 + (bodyBindPos[bo + 1] - bry) ** 2 + (bodyBindPos[bo + 2] - brz) ** 2;
+        if (bindGapSq > 0.048 * 0.048) continue;
+        const lift = Math.min(capMm, minClear + sd);
+        for (const gi of [gi0, gi1, gi2]) {
+          const rawBind = mapPosedDeltaToBind(packedIdx, packedWgt, gi, boneMats, residHit.nx * lift, residHit.ny * lift, residHit.nz * lift);
+          let bdx = rawBind[0], bdy = rawBind[1], bdz = rawBind[2];
+          const gOff = gi * 3;
+          const bx = bindPos[gOff], by = bindPos[gOff + 1], bz = bindPos[gOff + 2];
+          const bNorm = layerBindNorms[li];
+          if (queryClosestSurfaceInto(bodyAccel, bx, by, bz, 0.055, bindGuardHit, bNorm[gOff], bNorm[gOff + 1], bNorm[gOff + 2])) {
+            const bDot = bNorm[gOff] * bindGuardHit.nx + bNorm[gOff + 1] * bindGuardHit.ny + bNorm[gOff + 2] * bindGuardHit.nz;
+            const oldSd = (bx - bindGuardHit.qx) * bindGuardHit.nx + (by - bindGuardHit.qy) * bindGuardHit.ny + (bz - bindGuardHit.qz) * bindGuardHit.nz;
+            if (bDot >= 0.20 && Math.max(0, bindGuardHit.distSq - oldSd * oldSd) <= 0.025 * 0.025) {
+              const newSd = oldSd + bdx * bindGuardHit.nx + bdy * bindGuardHit.ny + bdz * bindGuardHit.nz;
+              const floorSd = Math.min(oldSd, minClear * 0.65);
+              if (newSd < floorSd) {
+                const fix = floorSd - newSd;
+                bdx += bindGuardHit.nx * fix;
+                bdy += bindGuardHit.ny * fix;
+                bdz += bindGuardHit.nz * fix;
+              }
+            }
+          }
+          const prevSq = residDeltas[gOff] ** 2 + residDeltas[gOff + 1] ** 2 + residDeltas[gOff + 2] ** 2;
+          const newSq = bdx * bdx + bdy * bdy + bdz * bdz;
+          if (newSq > prevSq) {
+            const mag = Math.sqrt(newSq);
+            const cap = mag > capMm ? capMm / mag : 1;
+            residDeltas[gOff] = bdx * cap;
+            residDeltas[gOff + 1] = bdy * cap;
+            residDeltas[gOff + 2] = bdz * cap;
+            residMoved = true;
+          }
+        }
+      }
+      if (residMoved) {
+        anyLayerMoved = true;
+        smoothPushOffsets(residDeltas, layerAdj[li], 1, 0.22);
+        const snapResid = bindPos.slice();
+        for (let i = 0; i < bindPos.length; i++) bindPos[i] += residDeltas[i];
+        restoreFlippedTriangleVertices(bindPos, cTris, snapResid);
+        resolveGarmentBodyClearance(bindPos, cTris, layer.mhSlot, bodyAccel, true, layerAdj[li]);
+      }
+    }
+  } finally {
+    restoreRigPose(rig, snap);
   }
   return anyLayerMoved;
 }
@@ -2208,7 +2727,11 @@ export function resolvePosedGarmentClearance(
 export function computeConservativeGarmentOcclusion(
   layers: ReadonlyArray<FittedGarmentLayer>,
   support: Hm08BodySupport,
-  totalGlobalVertices: number
+  totalGlobalVertices: number,
+  options?: {
+    existingAccelsByMeshId?: Map<string, SurfaceAccel>;
+    boundaryDistCache?: Map<string, Float32Array>;
+  }
 ): Uint8Array | null {
   const deleted = new Uint8Array(totalGlobalVertices);
   let hasAny = false;
@@ -2238,14 +2761,28 @@ export function computeConservativeGarmentOcclusion(
   const bodyPos = bodySurface.positions;
   const g2c = support.globalToCompact;
 
+  const hit = createClosestSurfaceHit();
+  const existingAccels = options?.existingAccelsByMeshId;
+  const boundaryCache = options?.boundaryDistCache;
   for (const layer of layers) {
     if (!layer.canOccludeBody || !layer.isOpaque) continue;
 
-    const gAccel = buildSurfaceAccel(layer.compactPos, layer.compactTriangles, undefined, 0.035, true);
+    let gAccel = existingAccels?.get(layer.meshId);
+    if (gAccel && gAccel.triangles.length === layer.compactTriangles.length) {
+      if (gAccel.positions !== layer.compactPos) {
+        refitSurfaceAccel(gAccel, layer.compactPos);
+      }
+    } else {
+      gAccel = buildSurfaceAccel(layer.compactPos, layer.compactTriangles, undefined, 0.035, false);
+    }
+    if (gAccel.bvh.nodeCount === 0) continue;
     const gTris = gAccel.triangles;
-    const bSurfDist = gAccel.boundarySurfaceDist;
-    const stamps = new Int32Array(gTris.length / 3);
-    const token = { value: 0 };
+    const cacheKey = `${layer.meshId}|v${layer.compactPos.length / 3}|t${layer.compactTriangles.length / 3}`;
+    let bSurfDist = gAccel.boundarySurfaceDist ?? boundaryCache?.get(cacheKey);
+    if (!bSurfDist) {
+      bSurfDist = detectBoundaryVertices(layer.compactPos, layer.compactTriangles).boundarySurfaceDist;
+      boundaryCache?.set(cacheKey, bSurfDist);
+    }
 
     const explicitMask = new Uint8Array(totalGlobalVertices);
     const dv = layer.binding.deleteVerts;
@@ -2254,10 +2791,21 @@ export function computeConservativeGarmentOcclusion(
       if (gi >= 0 && gi < totalGlobalVertices) explicitMask[gi] = 1;
     }
 
-    // Enclosed tubular garments (pants, sweaters, suits) can drape 3-5.5cm off limbs/hips,
+    // Enclosed tubular garments & chunky boots can drape 4-7.5cm off limbs/feet,
     // while loose open dresses/skirts only occlude tight body contact areas.
-    const maxCoverRadius = layer.mhSlot === 'dress' ? 0.090 : 0.056;
-    const maxInnerDepth = layer.mhSlot === 'dress' ? -0.060 : -0.054;
+    const isFootwearSlot = layer.mhSlot === 'footwear';
+    const maxCoverRadius =
+      layer.mhSlot === 'dress' ? 0.090 : isFootwearSlot ? 0.078 : 0.056;
+    const maxInnerDepth =
+      layer.mhSlot === 'dress' ? -0.060 : isFootwearSlot ? -0.075 : -0.054;
+    const gBounds = gAccel.bvh.nodeBounds;
+    const gMinX = gBounds[0] - maxCoverRadius;
+    const gMinY = gBounds[1] - maxCoverRadius;
+    const gMinZ = gBounds[2] - maxCoverRadius;
+    const gMaxX = gBounds[3] + maxCoverRadius;
+    const gMaxY = gBounds[4] + maxCoverRadius;
+    const gMaxZ = gBounds[5] + maxCoverRadius;
+    const dressLike = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
 
     for (let gi = 0; gi < totalGlobalVertices && gi < g2c.length; gi++) {
       if (deleted[gi]) continue;
@@ -2266,65 +2814,84 @@ export function computeConservativeGarmentOcclusion(
         continue;
       }
 
-      const px = bodyPos[ci * 3];
-      const py = bodyPos[ci * 3 + 1];
-      const pz = bodyPos[ci * 3 + 2];
-      const bnx = bodyCompactNormals[ci * 3];
-      const bny = bodyCompactNormals[ci * 3 + 1];
-      const bnz = bodyCompactNormals[ci * 3 + 2];
+      const co = ci * 3;
+      const px = bodyPos[co];
+      const py = bodyPos[co + 1];
+      const pz = bodyPos[co + 2];
+      // Fast root AABB culling skips 70-90% of body vertices outside this garment's bounds.
+      if (px < gMinX || px > gMaxX || py < gMinY || py > gMaxY || pz < gMinZ || pz > gMaxZ) {
+        continue;
+      }
 
-      const hit = queryClosestSurface(
-        gAccel,
-        px,
-        py,
-        pz,
-        maxCoverRadius,
-        stamps,
-        token,
-        bnx,
-        bny,
-        bnz
-      );
-      if (!hit) continue;
+      const bnx = bodyCompactNormals[co];
+      const bny = bodyCompactNormals[co + 1];
+      const bnz = bodyCompactNormals[co + 2];
+
+      if (
+        !queryClosestSurfaceInto(
+          gAccel,
+          px,
+          py,
+          pz,
+          maxCoverRadius,
+          hit,
+          bnx,
+          bny,
+          bnz
+        )
+      ) {
+        continue;
+      }
 
       const isExplicit = explicitMask[gi] === 1;
       const orientDot = bnx * hit.nx + bny * hit.ny + bnz * hit.nz;
       const signedBodyToCloth =
         (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
 
-      // Explicit author deletes: panel windings in `.obj` packs are inconsistent
-      // (shoe/pants panels face inward), so signed/orient tests would reject nearly
-      // everything. Trust proximity + interior projection + fabric-margin instead.
-      // Dresses/suits share the inconsistent-winding problem in inferred occlusion
-      // (bodice panels face inward), so they use unsigned proximity + depth cap.
-      const dressLike = layer.mhSlot === 'dress' || layer.mhSlot === 'suit';
-      if (!isExplicit) {
-        if (orientDot < 0.45) continue;
-        if (signedBodyToCloth > 0.0015 || signedBodyToCloth < maxInnerDepth) continue;
-      }
-
-      // Strictly require orthogonal interior projection onto the cloth triangle so bare neck/arm
-      // vertices outside a collar, sleeve, or hem edge can never match via clamped border distance.
-      // Author deletes on coarse meshes (pants/shoes) legitimately clamp up to ~12mm past a
-      // triangle edge, so explicit verts get the wider tangent allowance.
-      const tangentDistSq = Math.max(0, hit.distSq - signedBodyToCloth * signedBodyToCloth);
-      const maxTangentMm = isExplicit ? 0.020 : dressLike || layer.mhSlot === 'bottom' ? 0.016 : 0.008;
-      if (tangentDistSq > maxTangentMm * maxTangentMm) continue;
-
+      let surfDist = 1.0;
       if (bSurfDist) {
-        const ia = gTris[hit.triIndex * 3];
-        const ib = gTris[hit.triIndex * 3 + 1];
-        const ic = gTris[hit.triIndex * 3 + 2];
-        const surfDist = hit.b0 * bSurfDist[ia] + hit.b1 * bSurfDist[ib] + hit.b2 * bSurfDist[ic];
-        // Explicit author deletes only need 6mm of fabric margin (interior of the
-        // garment); inferred occlusion keeps the stricter 26mm collar/cuff guard.
-        // This keeps neck/cuff skin that legitimately exits openings from being
-        // erased into white holes at collars and sleeve hems.
-        const minSurfDist = isExplicit ? 0.004 : dressLike ? 0.020 : layer.mhSlot === 'bottom' ? 0.018 : 0.026;
+        const t3 = hit.triIndex * 3;
+        const ia = gTris[t3];
+        const ib = gTris[t3 + 1];
+        const ic = gTris[t3 + 2];
+        surfDist = hit.b0 * bSurfDist[ia] + hit.b1 * bSurfDist[ib] + hit.b2 * bSurfDist[ic];
+        const minSurfDist = isExplicit
+          ? isFootwearSlot
+            ? 0.001
+            : 0.003
+          : isFootwearSlot
+            ? 0.012
+            : dressLike
+              ? 0.034
+              : layer.mhSlot === 'bottom'
+                ? 0.030
+                : 0.048;
         if (surfDist < minSurfDist) continue;
       } else if (!isExplicit) {
         continue;
       }
+
+      const isDeepInterior = surfDist >= 0.085;
+      if (!isExplicit) {
+        const minDot = isFootwearSlot ? 0.30 : isDeepInterior && layer.mhSlot !== 'dress' ? 0.35 : 0.50;
+        const maxOut = isDeepInterior && layer.mhSlot !== 'dress' ? 0.0035 : 0.0012;
+        if (orientDot < minDot) continue;
+        if (signedBodyToCloth > maxOut || signedBodyToCloth < maxInnerDepth) continue;
+      }
+
+      const tangentDistSq = Math.max(0, hit.distSq - signedBodyToCloth * signedBodyToCloth);
+      const maxTangentMm = isExplicit
+        ? isFootwearSlot
+          ? 0.060
+          : 0.036
+        : isFootwearSlot
+          ? 0.022
+          : isDeepInterior && layer.mhSlot !== 'dress'
+            ? 0.018
+            : dressLike || layer.mhSlot === 'bottom'
+              ? 0.014
+              : 0.008;
+      if (tangentDistSq > maxTangentMm * maxTangentMm) continue;
 
       deleted[gi] = 1;
       hasAny = true;
@@ -2356,6 +2923,8 @@ function subdivideGarmentOnce(
   const cEdgeMid = new Map<number, number>();
   const newCPos: number[] = Array.from(compactPos);
   const newMaps: Array<Map<number, number>> = [...weightMaps];
+  const baseCompactCount = obj.baseCompactVertexCount ?? obj.compactVertexCount;
+  const parentPairs: number[] = obj.midpointParents ? Array.from(obj.midpointParents) : [];
 
   const getCompactMid = (a: number, b: number): number => {
     if (a === b) return a;
@@ -2375,6 +2944,7 @@ function subdivideGarmentOnce(
     addWeightedMap(merged, weightMaps[a], 0.5);
     addWeightedMap(merged, weightMaps[b], 0.5);
     newMaps.push(merged);
+    parentPairs.push(a, b);
     cEdgeMid.set(key, idx);
     return idx;
   };
@@ -2477,8 +3047,34 @@ function subdivideGarmentOnce(
       renderToCompact: new Int32Array(newR2c),
       uvs: new Float32Array(newUvs),
       indices: finalRIdx,
+      baseCompactVertexCount: baseCompactCount,
+      midpointParents: new Int32Array(parentPairs),
     },
   };
+}
+
+/**
+ * Propagates unrefined garment compact positions (or relative deltas) through
+ * recorded midpoint refinement parents in linear O(V) time.
+ */
+export function expandGarmentCompactWithMidpoints(
+  baseCompact: Float32Array,
+  midpointParents?: Int32Array
+): Float32Array {
+  if (!midpointParents || midpointParents.length === 0) return baseCompact;
+  const baseCount = baseCompact.length / 3;
+  const midCount = midpointParents.length / 2;
+  const out = new Float32Array((baseCount + midCount) * 3);
+  out.set(baseCompact);
+  for (let k = 0; k < midCount; k++) {
+    const a = midpointParents[k * 2] * 3;
+    const b = midpointParents[k * 2 + 1] * 3;
+    const dst = (baseCount + k) * 3;
+    out[dst] = 0.5 * (out[a] + out[b]);
+    out[dst + 1] = 0.5 * (out[a + 1] + out[b + 1]);
+    out[dst + 2] = 0.5 * (out[a + 2] + out[b + 2]);
+  }
+  return out;
 }
 
 /**

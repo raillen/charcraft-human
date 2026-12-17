@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { AnimationId, CharacterConfig, CustomJointOverrides, PoseId, PostureType } from '../types/character';
+import {
+  AnimationCheckState,
+  AnimationId,
+  CharacterConfig,
+  CustomJointOverrides,
+  PoseId,
+  PostureType,
+} from '../types/character';
 import { FINGERS, FINGER_SEGMENTS, getFingerLayout } from './anatomy/fingers';
 import { PoseCollisionSettings, resolvePoseCollisions } from './anatomy/poseCollision';
 import { DEFAULT_CUSTOM_JOINTS } from '../core/catalog';
@@ -7,6 +14,14 @@ import type { BodyMetrics } from './anatomy/bodyMetrics';
 import { getLoadedCinevvaClip } from './animation/cinevva/loader';
 import { createRetargetedExportClip, evaluateExternalClipOnRig } from './animation/cinevva/retarget';
 import { registerRollParents, updateRigTwist } from './rigTwist';
+import {
+  DEFAULT_PROCEDURAL_IK_SETTINGS,
+  applyAnimationRegionMask,
+  evaluateAnimationCheckCalibration,
+  evaluateProceduralAnimation,
+  getProceduralClipMeta,
+  isAnimationCheckActive,
+} from './animation/procedural';
 export { bindTwistBonesToParents, topFourInfluences, twistAngleAbout, updateRigTwist } from './rigTwist';
 
 export type { BodyMetrics, BodyLandmarks } from './anatomy/bodyMetrics';
@@ -341,15 +356,12 @@ function applyPostureOffset(rig: HumanoidRig, posture: PostureType): void {
 }
 
 /**
- * Applies either a static pose or an animated procedural frame onto the humanoid rig.
+ * Applies a static pose onto the humanoid rig (animated poses are handled by the procedural IK engine).
  */
-function evaluateRequestedPose(
+function evaluateStaticPose(
   rig: HumanoidRig,
   metrics: BodyMetrics,
   pose: PoseId,
-  animation: AnimationId,
-  isPlaying: boolean,
-  time: number,
   posture: PostureType,
   customJoints: CustomJointOverrides,
   extraArmOutward = 0
@@ -358,108 +370,6 @@ function evaluateRequestedPose(
   const restHips = rig.restPositions.get(rig.hips);
   const baseHipY = restHips?.y ?? metrics.hipY;
   rig.hips.position.set(restHips?.x ?? 0, baseHipY, restHips?.z ?? 0);
-
-  if (isPlaying && animation !== 'none') {
-    applyPostureOffset(rig, posture);
-    const t = time;
-
-    if (animation === 'idle') {
-      const breath = Math.sin(t * 2.2);
-      const sway = Math.sin(t * 1.1);
-      rig.hips.position.y = baseHipY + breath * 0.012;
-      rig.hips.rotation.y = sway * 0.04;
-      rig.spine.rotation.x += breath * 0.025;
-      rig.head.rotation.y = Math.sin(t * 0.75) * 0.09;
-      rig.head.rotation.x += Math.sin(t * 1.4) * 0.03;
-
-      rig.upperArmL.rotation.z = 0.17 + extraArmOutward + breath * 0.03;
-      rig.upperArmR.rotation.z = -0.17 - extraArmOutward - breath * 0.03;
-      rig.upperArmL.rotation.x = 0.05 + sway * 0.04;
-      rig.upperArmR.rotation.x = 0.05 - sway * 0.04;
-      rig.forearmL.rotation.x = -0.18;
-      rig.forearmR.rotation.x = -0.18;
-
-      rig.thighL.rotation.z = 0.03;
-      rig.thighR.rotation.z = -0.03;
-    } else if (animation === 'walk') {
-      const w = t * 5.4;
-      const s = Math.sin(w);
-      const c = Math.cos(w);
-      const bounce = Math.abs(Math.sin(w)) * 0.038;
-
-      rig.hips.position.y = baseHipY - 0.015 + bounce;
-      rig.hips.rotation.y = s * 0.14;
-      rig.hips.rotation.z = c * 0.04;
-      rig.spine.rotation.y = -s * 0.12;
-      rig.spine.rotation.x += 0.06;
-      rig.head.rotation.y = s * 0.05;
-
-      // Legs
-      rig.thighL.rotation.x = s * 0.56;
-      rig.thighR.rotation.x = -s * 0.56;
-      rig.shinL.rotation.x = Math.max(0, -c * 0.65 + 0.1);
-      rig.shinR.rotation.x = Math.max(0, c * 0.65 + 0.1);
-      rig.footL.rotation.x = -rig.thighL.rotation.x * 0.3;
-      rig.footR.rotation.x = -rig.thighR.rotation.x * 0.3;
-
-      // Opposite arm swing
-      rig.upperArmL.rotation.x = -s * 0.48;
-      rig.upperArmR.rotation.x = s * 0.48;
-      rig.upperArmL.rotation.z = 0.12;
-      rig.upperArmR.rotation.z = -0.12;
-      rig.forearmL.rotation.x = -0.25 - Math.max(0, s) * 0.32;
-      rig.forearmR.rotation.x = -0.25 - Math.max(0, -s) * 0.32;
-    } else if (animation === 'run') {
-      const w = t * 9.2;
-      const s = Math.sin(w);
-      const c = Math.cos(w);
-      const bounce = Math.abs(Math.sin(w)) * 0.07;
-
-      rig.hips.position.y = baseHipY - 0.03 + bounce;
-      rig.hips.rotation.y = s * 0.22;
-      rig.spine.rotation.x += 0.22;
-      rig.spine.rotation.y = -s * 0.24;
-      rig.head.rotation.x -= 0.14;
-
-      rig.thighL.rotation.x = s * 0.92;
-      rig.thighR.rotation.x = -s * 0.92;
-      rig.shinL.rotation.x = Math.max(0.08, -c * 1.15 + 0.3);
-      rig.shinR.rotation.x = Math.max(0.08, c * 1.15 + 0.3);
-
-      rig.upperArmL.rotation.x = -s * 0.85;
-      rig.upperArmR.rotation.x = s * 0.85;
-      rig.upperArmL.rotation.z = 0.16;
-      rig.upperArmR.rotation.z = -0.16;
-      rig.forearmL.rotation.x = -1.15;
-      rig.forearmR.rotation.x = -1.15;
-    } else if (animation === 'wave') {
-      const w = Math.sin(t * 7.5);
-      rig.hips.position.y = baseHipY + Math.sin(t * 2.5) * 0.015;
-      rig.spine.rotation.z = -0.06;
-      rig.head.rotation.z = 0.08;
-      rig.head.rotation.y = -0.08;
-
-      rig.upperArmL.rotation.z = 0.18;
-      rig.forearmL.rotation.x = -0.2;
-
-      rig.upperArmR.rotation.z = -2.35;
-      rig.upperArmR.rotation.x = -0.25;
-      rig.forearmR.rotation.z = -0.45 + w * 0.35;
-      rig.forearmR.rotation.x = -0.3;
-    } else if (animation === 'jump') {
-      const phase = (t * 2.2) % (Math.PI * 2);
-      const air = Math.max(0, Math.sin(phase));
-      rig.hips.position.y = baseHipY + air * 0.26 - (1 - air) * 0.04;
-      rig.spine.rotation.x += (1 - air) * 0.12 - air * 0.06;
-      rig.upperArmL.rotation.z = 0.2 + air * 1.5;
-      rig.upperArmR.rotation.z = -0.2 - air * 1.5;
-      rig.thighL.rotation.x = -air * 0.45;
-      rig.thighR.rotation.x = -air * 0.3;
-      rig.shinL.rotation.x = air * 0.75;
-      rig.shinR.rotation.x = air * 0.55;
-    }
-    return;
-  }
 
   // Static Poses
   if (pose === 'tpose') {
@@ -555,6 +465,18 @@ export interface RigPoseOptions {
   externalClipId?: string;
   /** 'in-place' removes horizontal root travel (studio preview); 'full' keeps it. */
   externalRootMotion?: 'in-place' | 'full';
+  /** Enables 2-bone analytical IK for procedural animations (default true). */
+  ikEnabled?: boolean;
+  /** Locks stance feet to rest ankle floor height during procedural animations (default true). */
+  footLocking?: boolean;
+  /** Bendy Spine / Ribbon Limb organic curve strength 0..1 (default 0.65). */
+  bendyStrength?: number;
+  /** Head/neck Look-At stabilization strength 0..1 (default 0.6). */
+  lookAtStrength?: number;
+  /** Optional active procedural animation id to also bake when exporting GLB/glTF clips. */
+  activeAnimation?: AnimationId;
+  /** Optional Animation & IK Check Area mask / calibration mode. */
+  animationCheck?: AnimationCheckState;
 }
 
 export function evaluateRigPose(
@@ -562,40 +484,129 @@ export function evaluateRigPose(
   time: number, posture: PostureType, customJoints: CustomJointOverrides, extraArmOutward = 0,
   options: RigPoseOptions = {},
 ): void {
-  if (options.externalClipId && evaluateExternalClipOnRig(rig, metrics, options.externalClipId, time, { rootMotion: options.externalRootMotion })) {
-    // External clips carry their own finger animation; grip only overrides
-    // when explicitly requested. Collision proxies assume procedural poses.
-    if (options.gripLeft !== undefined || options.gripRight !== undefined) {
-      applyHandGrip(rig, options.gripLeft ?? 0, options.gripRight ?? 0);
+  const bendyStrength = options.bendyStrength ?? DEFAULT_PROCEDURAL_IK_SETTINGS.bendyStrength;
+
+  const collisionSettings = options.collision ?? { enabled: true, clothing: false, margin: 0.012 };
+  const check = options.animationCheck;
+  const checkActive = isAnimationCheckActive(check);
+
+  // Dedicated IK Calibration Check Mode: drives ONLY the checked regions with biomechanical test loops.
+  if (checkActive && check && check.mode === 'calibrate') {
+    const [gripL, gripR] = evaluateAnimationCheckCalibration(
+      rig,
+      metrics,
+      time,
+      posture,
+      extraArmOutward,
+      {
+        ikEnabled: options.ikEnabled ?? DEFAULT_PROCEDURAL_IK_SETTINGS.ikEnabled,
+        footLocking: options.footLocking ?? DEFAULT_PROCEDURAL_IK_SETTINGS.footLocking,
+        bendyStrength,
+        lookAtStrength: options.lookAtStrength ?? DEFAULT_PROCEDURAL_IK_SETTINGS.lookAtStrength,
+        collisionEnabled: collisionSettings.enabled,
+        collisionMargin: collisionSettings.margin,
+        includeClothing: collisionSettings.clothing,
+      },
+      check.regions
+    );
+    applyHandGrip(rig, gripL, gripR);
+    if (!metrics.voxel && collisionSettings.enabled) {
+      resolvePoseCollisions(rig, metrics, collisionSettings);
+      applyAnimationRegionMask(rig, check.regions, extraArmOutward);
     }
-    updateRigTwist(rig, false);
+    updateRigTwist(rig, metrics.voxel, bendyStrength);
     rig.root.updateMatrixWorld(true);
     return;
   }
-  evaluateRequestedPose(rig, metrics, pose, animation, isPlaying, time, posture, customJoints, extraArmOutward);
-  if (metrics.voxel) {
-    updateRigTwist(rig);
+
+  if (options.externalClipId && evaluateExternalClipOnRig(rig, metrics, options.externalClipId, time, { rootMotion: options.externalRootMotion })) {
+    if (options.gripLeft !== undefined || options.gripRight !== undefined) {
+      applyHandGrip(rig, options.gripLeft ?? 0, options.gripRight ?? 0);
+    }
+    if (checkActive && check && check.mode === 'isolate') {
+      applyAnimationRegionMask(rig, check.regions, extraArmOutward);
+    }
+    if (collisionSettings.enabled && !metrics.voxel) {
+      resolvePoseCollisions(rig, metrics, collisionSettings);
+      if (checkActive && check && check.mode === 'isolate') {
+        applyAnimationRegionMask(rig, check.regions, extraArmOutward);
+      }
+    }
+    updateRigTwist(rig, false, 0);
+    rig.root.updateMatrixWorld(true);
     return;
   }
-  for (const elbow of [rig.forearmL, rig.forearmR]) elbow.rotation.x = THREE.MathUtils.clamp(elbow.rotation.x, -2.27, 0.175);
-  for (const knee of [rig.shinL, rig.shinR]) knee.rotation.x = THREE.MathUtils.clamp(knee.rotation.x, 0, 2.34);
-  for (const [side, clavicle, arm] of [[1, rig.shoulderL, rig.upperArmL], [-1, rig.shoulderR, rig.upperArmR]] as const) {
-    const lift = side * 0.17 * THREE.MathUtils.smoothstep(arm.rotation.z * side, 0.57, 2.25);
-    clavicle.rotation.z = lift;
-    arm.rotation.z -= lift;
+
+  const useProceduralAnim = isPlaying && animation !== 'none';
+  const ikEnabled = options.ikEnabled ?? DEFAULT_PROCEDURAL_IK_SETTINGS.ikEnabled;
+  const isolateRegions = checkActive && check && check.mode === 'isolate' ? check.regions : undefined;
+  let proceduralGrip: [number, number] | null = null;
+
+  if (useProceduralAnim) {
+    proceduralGrip = evaluateProceduralAnimation(
+      rig,
+      metrics,
+      animation,
+      time,
+      posture,
+      extraArmOutward,
+      {
+        ikEnabled,
+        footLocking: options.footLocking ?? DEFAULT_PROCEDURAL_IK_SETTINGS.footLocking,
+        bendyStrength,
+        lookAtStrength: options.lookAtStrength ?? DEFAULT_PROCEDURAL_IK_SETTINGS.lookAtStrength,
+        collisionEnabled: collisionSettings.enabled,
+        collisionMargin: collisionSettings.margin,
+        includeClothing: collisionSettings.clothing,
+      },
+      isolateRegions
+    );
+  } else {
+    evaluateStaticPose(rig, metrics, pose, posture, customJoints, extraArmOutward);
   }
-  applyHandGrip(rig, options.gripLeft ?? 0, options.gripRight ?? 0);
-  // Retargeted source meshes use their style capability instead of procedural proxies.
-  if (rig.bindInverses.size === 0) {
-    resolvePoseCollisions(rig, metrics, options.collision ?? { enabled: true, clothing: false });
+
+  if (metrics.voxel) {
+    if (isolateRegions) {
+      applyAnimationRegionMask(rig, isolateRegions, extraArmOutward);
+    }
+    updateRigTwist(rig, true, useProceduralAnim ? bendyStrength : 0);
+    return;
   }
-  updateRigTwist(rig, false);
+
+  // Only run Euler limb clamps & clavicle heuristic when FK / static pose drove the limbs.
+  // Analytical 2-Bone IK writes world-exact quaternions and already drives clavicles via applyClavicleFollow.
+  if (!useProceduralAnim || !ikEnabled) {
+    for (const elbow of [rig.forearmL, rig.forearmR]) elbow.rotation.x = THREE.MathUtils.clamp(elbow.rotation.x, -2.27, 0.175);
+    for (const knee of [rig.shinL, rig.shinR]) knee.rotation.x = THREE.MathUtils.clamp(knee.rotation.x, 0, 2.34);
+    for (const [side, clavicle, arm] of [[1, rig.shoulderL, rig.upperArmL], [-1, rig.shoulderR, rig.upperArmR]] as const) {
+      const lift = side * 0.17 * THREE.MathUtils.smoothstep(arm.rotation.z * side, 0.57, 2.25);
+      clavicle.rotation.z = lift;
+      arm.rotation.z -= lift;
+    }
+  }
+
+  const gripL = options.gripLeft !== undefined ? options.gripLeft : (proceduralGrip?.[0] ?? 0);
+  const gripR = options.gripRight !== undefined ? options.gripRight : (proceduralGrip?.[1] ?? 0);
+  applyHandGrip(rig, gripL, gripR);
+
+  if (isolateRegions) {
+    applyAnimationRegionMask(rig, isolateRegions, extraArmOutward);
+  }
+
+  // Full-body articulated self-collision physics (calibrated to the live character mesh)
+  resolvePoseCollisions(rig, metrics, collisionSettings);
+
+  if (isolateRegions) {
+    applyAnimationRegionMask(rig, isolateRegions, extraArmOutward);
+  }
+
+  updateRigTwist(rig, false, useProceduralAnim ? bendyStrength : 0);
   rig.root.updateMatrixWorld(true);
 }
 
 /**
- * Generates exportable THREE.AnimationClips (Idle, Walk, Run) targeting the shared humanoid bone names
- * for Blender, Unity, Unreal Engine, and Godot compatibility.
+ * Generates exportable THREE.AnimationClips (Idle, Walk, Run, plus any active procedural clip)
+ * targeting the shared humanoid bone names for Blender, Unity, Unreal Engine, and Godot compatibility.
  */
 export function buildExportAnimationClips(
   rig: HumanoidRig, metrics: BodyMetrics, options: RigPoseOptions = {},
@@ -607,6 +618,7 @@ export function buildExportAnimationClips(
       return [createRetargetedExportClip(rig, metrics, loaded, { rootMotion: options.externalRootMotion })];
     }
   }
+  const bendyStrength = options.bendyStrength ?? DEFAULT_PROCEDURAL_IK_SETTINGS.bendyStrength;
   const snapshot = captureRigPose(rig);
   const sampleClip = (name: string, animId: AnimationId, duration: number, fps = 15): THREE.AnimationClip => {
     const steps = Math.max(8, Math.round(duration * fps));
@@ -625,7 +637,7 @@ export function buildExportAnimationClips(
       const t = (i / steps) * duration;
       times.push(t);
       evaluateRigPose(rig, metrics, 'neutral', animId, true, t, posture, DEFAULT_CUSTOM_JOINTS, extraArmOutward, options);
-      updateRigTwist(rig, false);
+      updateRigTwist(rig, false, bendyStrength);
 
       hipsPosValues.push(rig.hips.position.x, rig.hips.position.y, rig.hips.position.z);
       for (const b of trackedBones) {
@@ -649,11 +661,31 @@ export function buildExportAnimationClips(
   };
 
   try {
-    const clips = [
-      sampleClip('Idle', 'idle', 2.85),
-      sampleClip('Walk', 'walk', 1.16),
-      sampleClip('Run', 'run', 0.68),
+    const baseEntries: Array<{ name: string; id: AnimationId }> = [
+      { name: 'Idle', id: 'idle' },
+      { name: 'Walk', id: 'walk' },
+      { name: 'Run', id: 'run' },
     ];
+    if (
+      options.activeAnimation &&
+      options.activeAnimation !== 'none' &&
+      !baseEntries.some((e) => e.id === options.activeAnimation)
+    ) {
+      const meta = getProceduralClipMeta(options.activeAnimation);
+      if (meta) {
+        const clipName = meta.id
+          .split('_')
+          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+          .join('');
+        baseEntries.push({ name: clipName, id: meta.id });
+      }
+    }
+
+    const clips = baseEntries.map(({ name, id }) => {
+      const duration = getProceduralClipMeta(id)?.duration ?? 1.5;
+      return sampleClip(name, id, duration);
+    });
+
     if (!metrics.voxel) {
       const fingerBones = rig.allBones.slice(-rig.fingerAxes.length);
       const times = [0, 0.24, 0.55, 0.84];

@@ -29,6 +29,7 @@ import { getRigRoleNames, placeMpfb2Rig } from './rigAdapter';
 import { accumulateCanonicalGlobalWeights, buildMpfb2SkinWeights } from './skinWeights';
 import { getMpfb2SubdivisionData } from './subdivision';
 import { createMpfb2SkinNormalTexture, createMpfb2SkinTexture } from './skinTexture';
+import { prepareGeometryForGpuMorphs } from './gpuMorphTargets';
 
 function makeAnchor(
   worldPt: [number, number, number],
@@ -62,12 +63,20 @@ function makeAnchor(
   };
 }
 
-function buildMpfb2Hm08Support(
+/**
+ * Returns cached canonical global & compact skin weights for the active MPFB2
+ * rig preset and subdivision level without running L1 Catmull-Clark on the main thread.
+ */
+export function getMpfb2StaticSupportWeights(
   config: CharacterConfig,
-  rig: HumanoidRig
-): Hm08BodySupport | null {
+  rig: HumanoidRig,
+  subLevel: 0 | 1
+): {
+  boneNames: string[];
+  globalCanonicalWeights: Array<Map<number, number>>;
+  compactWeights: Array<Map<number, number>>;
+} | null {
   if (!isMpfb2Ready(config.mpfb2.rigPreset)) return null;
-  const baked = getBakedMpfb2Body(config);
   const base = getMpfb2BaseMesh();
   const weights = getMpfb2RigWeights(config.mpfb2.rigPreset);
   const boneNames = rig.skeleton.bones.map((b) => b.name);
@@ -77,7 +86,6 @@ function buildMpfb2Hm08Support(
     weights,
     boneNames
   );
-  const subLevel: 0 | 1 = config.mpfb2.subdivisionLevel === 1 ? 1 : 0;
   const subData = subLevel === 1 ? getMpfb2SubdivisionData(base) : undefined;
   const skinAttrs = buildMpfb2SkinWeights(
     config.mpfb2.rigPreset,
@@ -89,7 +97,25 @@ function buildMpfb2Hm08Support(
     base.renderToCompact,
     subData
   );
-  const compactWeights = skinAttrs.compactMaps ?? [];
+  return {
+    boneNames,
+    globalCanonicalWeights,
+    compactWeights: skinAttrs.compactMaps ?? [],
+  };
+}
+
+function buildMpfb2Hm08Support(
+  config: CharacterConfig,
+  rig: HumanoidRig
+): Hm08BodySupport | null {
+  if (!isMpfb2Ready(config.mpfb2.rigPreset)) return null;
+  const baked = getBakedMpfb2Body(config);
+  const base = getMpfb2BaseMesh();
+  const subLevel: 0 | 1 = config.mpfb2.subdivisionLevel === 1 ? 1 : 0;
+  const subData = subLevel === 1 ? getMpfb2SubdivisionData(base) : undefined;
+  const staticWeights = getMpfb2StaticSupportWeights(config, rig, subLevel);
+  if (!staticWeights) return null;
+  const { boneNames, globalCanonicalWeights, compactWeights } = staticWeights;
   const compactVertCount = baked.compactPositions.length / 3;
   const compactToGlobal =
     subData && compactVertCount !== base.compactToGlobal.length
@@ -167,6 +193,7 @@ function buildBody(ctx: ModuleBuildContext): void {
   );
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+  prepareGeometryForGpuMorphs(geo);
 
   const packSkin = resolveMhPackSkinTextures(config);
   const skinMat = ctx.makeMat(
@@ -221,7 +248,9 @@ function buildHead(ctx: ModuleBuildContext): void {
   );
   const scleraMat = ctx.makeMat({ color: '#F7F8FA', roughness: 0.14, metalness: 0.0 }, config, wireframe);
   const irisMat = ctx.makeMat({ color: config.eyes.eyeColor, roughness: 0.12, metalness: 0.04 }, config, wireframe);
+  irisMat.userData.role = 'iris';
   const limbalMat = ctx.makeMat({ color: shiftHex(config.eyes.eyeColor, -0.32), roughness: 0.16, metalness: 0.02 }, config, wireframe);
+  limbalMat.userData.role = 'limbal';
   const pupilMat = ctx.makeMat({ color: '#0E1117', roughness: 0.08, metalness: 0.05 }, config, wireframe);
   const highlightMat = ctx.makeMat({ color: '#FFFFFF', roughness: 0.04, metalness: 0.0 }, config, wireframe);
   const lashMat = ctx.makeMat({ color: '#181920', roughness: 0.55, metalness: 0.02 }, config, wireframe);
@@ -362,6 +391,7 @@ function buildHead(ctx: ModuleBuildContext): void {
 
   if (renderPlan.build3DBrows && config.eyes.eyebrowStyle !== 'pixel' && !hasPackBrows) {
     const browMat = ctx.makeMat({ color: config.eyes.eyebrowColor, roughness: 0.78, metalness: 0.02 }, config, wireframe);
+    browMat.userData.role = 'eyebrow';
     const browWidth = baked.eyeHelpers.left.radius * 1.95;
     const browSpecs: Array<[-1 | 1, SurfaceAnchor, number, number]> = [
       [-1, lm.rightBrow, exprState.rightBrowTilt, exprState.browLiftR],

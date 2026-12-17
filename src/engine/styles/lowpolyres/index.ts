@@ -42,21 +42,6 @@ function makeBoneBasisYDown(downDir: THREE.Vector3, xHint: THREE.Vector3 = WORLD
 }
 
 /**
- * Orthonormal rotation whose local +Y matches `upDir` (spine, chest, neck, head)
- * and whose local +Z faces forward (`+Z`), so pitch (`rotation.x`) & lean work cleanly.
- */
-function makeBoneBasisYUp(upDir: THREE.Vector3, zHint: THREE.Vector3 = WORLD_Z): THREE.Quaternion {
-  const yAxis = upDir.clone().normalize();
-  const xAxis = new THREE.Vector3().crossVectors(yAxis, zHint);
-  if (xAxis.lengthSq() < 1e-6) {
-    xAxis.crossVectors(yAxis, WORLD_X);
-  }
-  xAxis.normalize();
-  const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-}
-
-/**
  * Orthonormal hand frame with local -Y pointing down from wrist toward middle knuckle
  * and dorsal (+X for L, -X for R outward, or world-consistent forward/normal) twist-free.
  */
@@ -91,10 +76,9 @@ function placeRig(rig: HumanoidRig, _metrics: BodyMetrics, baked: BakedBody): vo
   const rightHip = j('upperleg01.R____head', [-baked.hipOffsetX, baked.hipY, 0]);
   const pelvis = leftHip.clone().add(rightHip).multiplyScalar(0.5);
   const spinePos = j('spine05____head', [0, baked.hipY, pelvis.z]);
-  const chestPos = j('spine01____head', [0, baked.shoulderY * 0.92, pelvis.z]);
+  const chestPos = j('spine02____head', [0, baked.shoulderY * 0.8, pelvis.z]);
   const neckPos = j('neck01____head', [0, baked.neckY, pelvis.z]);
   const headPos = j('head____head', [0, baked.headBaseY, 0]);
-  const headTip = j('head____tail', [0, baked.height, 0]);
 
   source.set(rig.hips, pelvis);
   canonical.set(rig.hips, pelvis.clone());
@@ -107,19 +91,12 @@ function placeRig(rig: HumanoidRig, _metrics: BodyMetrics, baked: BakedBody): vo
   source.set(rig.head, headPos);
   canonical.set(rig.head, headPos.clone());
 
-  // Axial torso chains go UP (+Y)
-  if (chestPos.distanceToSquared(spinePos) > 1e-8) {
-    sourceRotations.set(rig.spine, makeBoneBasisYUp(chestPos.clone().sub(spinePos)));
-  }
-  if (neckPos.distanceToSquared(chestPos) > 1e-8) {
-    sourceRotations.set(rig.chest, makeBoneBasisYUp(neckPos.clone().sub(chestPos)));
-  }
-  if (headPos.distanceToSquared(neckPos) > 1e-8) {
-    sourceRotations.set(rig.neck, makeBoneBasisYUp(headPos.clone().sub(neckPos)));
-  }
-  if (headTip.distanceToSquared(headPos) > 1e-8) {
-    sourceRotations.set(rig.head, makeBoneBasisYUp(headTip.clone().sub(headPos)));
-  }
+  // Keep identity bind orientations on axial torso joints so the sculpted upright spine stays distortion-free.
+  sourceRotations.set(rig.hips, new THREE.Quaternion());
+  sourceRotations.set(rig.spine, new THREE.Quaternion());
+  sourceRotations.set(rig.chest, new THREE.Quaternion());
+  sourceRotations.set(rig.neck, new THREE.Quaternion());
+  sourceRotations.set(rig.head, new THREE.Quaternion());
 
   const down = new THREE.Vector3(0, -1, 0);
   const boneStart = rig.allBones.length - rig.fingerAxes.length;

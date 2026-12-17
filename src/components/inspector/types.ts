@@ -1,5 +1,8 @@
 import {
+  AnimationCheckState,
   ArtStyleId,
+  BoneWeightDebugState,
+  BoneWeightGroupStats,
   CharacterConfig,
   CharacterPreset,
   CustomJointOverrides,
@@ -7,6 +10,7 @@ import {
   LocksMap,
   MhPacksParams,
   Mpfb2Params,
+  RigIkTelemetry,
   ViewportSettings,
 } from '../../types/character';
 import { ColorPalette } from '../../core/catalog';
@@ -71,6 +75,12 @@ export interface RigSectionProps {
   onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
   onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
   onPatchJoint: (joint: keyof CustomJointOverrides, axis: 'x' | 'y' | 'z', value: number) => void;
+  animationCheck: AnimationCheckState;
+  onChangeAnimationCheck: (next: AnimationCheckState) => void;
+  ikTelemetry: RigIkTelemetry | null;
+  boneWeightDebug: BoneWeightDebugState;
+  onChangeBoneWeightDebug: (next: BoneWeightDebugState) => void;
+  boneWeightStats: BoneWeightGroupStats | null;
 }
 
 export interface ExportSectionProps {

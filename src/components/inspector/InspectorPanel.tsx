@@ -14,11 +14,15 @@ import {
 import { ColorPalette } from '../../core/catalog';
 import { adaptCharacterToGender } from '../../core/prng';
 import {
+  AnimationCheckState,
   ArtStyleId,
+  BoneWeightDebugState,
+  BoneWeightGroupStats,
   CharacterConfig,
   CharacterPreset,
   LockableSection,
   LocksMap,
+  RigIkTelemetry,
   ShaderId,
   ViewportSettings,
 } from '../../types/character';
@@ -73,6 +77,12 @@ export interface InspectorPanelProps {
   onCollapseInspector?: () => void;
   focusRequest?: SearchFocusRequest | null;
   onOpenCredits?: () => void;
+  animationCheck: AnimationCheckState;
+  onChangeAnimationCheck: (next: AnimationCheckState) => void;
+  ikTelemetry: RigIkTelemetry | null;
+  boneWeightDebug: BoneWeightDebugState;
+  onChangeBoneWeightDebug: (next: BoneWeightDebugState) => void;
+  boneWeightStats: BoneWeightGroupStats | null;
 }
 
 const TAB_ICONS: Record<InspectorTabId, React.ReactNode> = {
@@ -86,7 +96,7 @@ const TAB_ICONS: Record<InspectorTabId, React.ReactNode> = {
 
 const FLASH_MS = 1800;
 
-export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   config,
   viewport,
   locks,
@@ -114,6 +124,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onCollapseInspector,
   focusRequest,
   onOpenCredits,
+  animationCheck,
+  onChangeAnimationCheck,
+  ikTelemetry,
+  boneWeightDebug,
+  onChangeBoneWeightDebug,
+  boneWeightStats,
 }) => {
   const { patch, patchJoint, patchExpression, patchMhTarget, resetMhTargets } = useSectionPatches(onUpdateConfig);
   const [internalTab, setInternalTab] = useState<InspectorTabId>('modelos');
@@ -171,170 +187,194 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   };
 
-  const visibleSections: Record<AccordionId, React.ReactNode> = {
-    assetType: section(
-      'assetType',
-      <AssetTypeSection
-        value={config.assetCategory}
-        onChange={(assetCategory) => onUpdateConfig((prev) => ({ ...prev, assetCategory }))}
-      />
-    ),
-    artStyle: section('artStyle', <ArtStyleSection value={config.artStyle} onChange={onSelectArtStyle} />),
-    presets: section(
-      'presets',
-      <PresetsSection
-        config={config}
-        customPresets={customPresets}
-        onApplySeed={onApplySeed}
-        onApplyPreset={onApplyPreset}
-        onSaveCustomPreset={onSaveCustomPreset}
-        onDeleteCustomPreset={onDeleteCustomPreset}
-        onImportJson={onImportJson}
-        onApplyPalette={onApplyPalette}
-      />
-    ),
-    body: section(
-      'body',
-      <BodySection
-        artStyle={config.artStyle}
-        value={config.body}
-        mpfb2={config.mpfb2}
-        mhpacks={config.mhpacks}
-        onPatch={(patchValues) => patch('body', patchValues)}
-        onPatchMpfb2={(patchValues) => patch('mpfb2', patchValues)}
-        onPatchMhPacks={(patchValues) => patch('mhpacks', patchValues)}
-        onPatchMhTarget={patchMhTarget}
-        onResetMhTargets={resetMhTargets}
-        onGenderChange={(gender) => onUpdateConfig((prev) => adaptCharacterToGender(prev, gender))}
-        locks={locks}
-        onToggleLock={onToggleLock}
-      />
-    ),
-    head: section(
-      'head',
-      <HeadSection
-        artStyle={config.artStyle}
-        value={config.head}
-        mpfb2={config.mpfb2}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('head', values)}
-        onPatchMpfb2={(values) => patch('mpfb2', values)}
-        onPatchMhTarget={patchMhTarget}
-        onResetMhTargets={resetMhTargets}
-      />
-    ),
-    face: section(
-      'face',
-      <FaceSection
-        value={config.face}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('face', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-      />
-    ),
-    eyes: section(
-      'eyes',
-      <EyesSection
-        artStyle={config.artStyle}
-        value={config.eyes}
-        mpfb2={config.mpfb2}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('eyes', values)}
-        onPatchMpfb2={(values) => patch('mpfb2', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-        onExpressionChange={(expression) => patchExpression(expression, config.eyes.eyebrowStyle)}
-      />
-    ),
-    hair: section(
-      'hair',
-      <HairSection
-        value={config.hair}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('hair', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-      />
-    ),
-    top: section(
-      'top',
-      <TopSection
-        value={config.top}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('top', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-        multiLayer={clothingMultiLayer}
-        onToggleMultiLayer={toggleClothingMultiLayer}
-        locks={locks}
-        onToggleLock={onToggleLock}
-      />
-    ),
-    bottom: section(
-      'bottom',
-      <BottomSection
-        value={config.bottom}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('bottom', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-        multiLayer={clothingMultiLayer}
-        onToggleMultiLayer={toggleClothingMultiLayer}
-      />
-    ),
-    footwear: section(
-      'footwear',
-      <FootwearSection
-        value={config.footwear}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('footwear', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-        multiLayer={clothingMultiLayer}
-        onToggleMultiLayer={toggleClothingMultiLayer}
-      />
-    ),
-    accessories: section(
-      'accessories',
-      <AccessoriesSection
-        value={config.accessories}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('accessories', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-      />
-    ),
-    materials: section(
-      'materials',
-      <MaterialsSection
-        artStyle={config.artStyle}
-        value={config.materials}
-        mpfb2={config.mpfb2}
-        onPatch={(values) => patch('materials', values)}
-        onPatchMpfb2={(values) => patch('mpfb2', values)}
-        viewport={viewport}
-        onUpdateViewport={onUpdateViewport}
-      />
-    ),
-    shader: section(
-      'shader',
-      <ShaderSection value={config.shader} onPatch={(values) => patch('shader', values)} onChangeShader={onChangeShader} />
-    ),
-    rig: section(
-      'rig',
-      <RigSection
-        artStyle={config.artStyle}
-        value={config.rig}
-        mpfb2={config.mpfb2}
-        mhpacks={config.mhpacks}
-        onPatch={(values) => patch('rig', values)}
-        onPatchMpfb2={(values) => patch('mpfb2', values)}
-        onPatchMhPacks={(values) => patch('mhpacks', values)}
-        onPatchJoint={patchJoint}
-      />
-    ),
-    export: section(
-      'export',
-      <ExportSection
-        onQuickExportFormat={onQuickExportFormat}
-        onOpenExportModal={onOpenExportModal}
-        onOpenCredits={onOpenCredits}
-      />
-    ),
+  const renderSection = (id: AccordionId): React.ReactNode => {
+    switch (id) {
+      case 'assetType':
+        return section(
+          'assetType',
+          <AssetTypeSection
+            value={config.assetCategory}
+            onChange={(assetCategory) => onUpdateConfig((prev) => ({ ...prev, assetCategory }))}
+          />
+        );
+      case 'artStyle':
+        return section('artStyle', <ArtStyleSection value={config.artStyle} onChange={onSelectArtStyle} />);
+      case 'presets':
+        return section(
+          'presets',
+          <PresetsSection
+            config={config}
+            customPresets={customPresets}
+            onApplySeed={onApplySeed}
+            onApplyPreset={onApplyPreset}
+            onSaveCustomPreset={onSaveCustomPreset}
+            onDeleteCustomPreset={onDeleteCustomPreset}
+            onImportJson={onImportJson}
+            onApplyPalette={onApplyPalette}
+          />
+        );
+      case 'body':
+        return section(
+          'body',
+          <BodySection
+            artStyle={config.artStyle}
+            value={config.body}
+            mpfb2={config.mpfb2}
+            mhpacks={config.mhpacks}
+            onPatch={(patchValues) => patch('body', patchValues)}
+            onPatchMpfb2={(patchValues) => patch('mpfb2', patchValues)}
+            onPatchMhPacks={(patchValues) => patch('mhpacks', patchValues)}
+            onPatchMhTarget={patchMhTarget}
+            onResetMhTargets={resetMhTargets}
+            onGenderChange={(gender) => onUpdateConfig((prev) => adaptCharacterToGender(prev, gender))}
+            locks={locks}
+            onToggleLock={onToggleLock}
+          />
+        );
+      case 'head':
+        return section(
+          'head',
+          <HeadSection
+            artStyle={config.artStyle}
+            value={config.head}
+            mpfb2={config.mpfb2}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('head', values)}
+            onPatchMpfb2={(values) => patch('mpfb2', values)}
+            onPatchMhTarget={patchMhTarget}
+            onResetMhTargets={resetMhTargets}
+          />
+        );
+      case 'face':
+        return section(
+          'face',
+          <FaceSection
+            value={config.face}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('face', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+          />
+        );
+      case 'eyes':
+        return section(
+          'eyes',
+          <EyesSection
+            artStyle={config.artStyle}
+            value={config.eyes}
+            mpfb2={config.mpfb2}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('eyes', values)}
+            onPatchMpfb2={(values) => patch('mpfb2', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+            onExpressionChange={(expression) => patchExpression(expression, config.eyes.eyebrowStyle)}
+          />
+        );
+      case 'hair':
+        return section(
+          'hair',
+          <HairSection
+            value={config.hair}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('hair', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+          />
+        );
+      case 'top':
+        return section(
+          'top',
+          <TopSection
+            value={config.top}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('top', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+            multiLayer={clothingMultiLayer}
+            onToggleMultiLayer={toggleClothingMultiLayer}
+            locks={locks}
+            onToggleLock={onToggleLock}
+          />
+        );
+      case 'bottom':
+        return section(
+          'bottom',
+          <BottomSection
+            value={config.bottom}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('bottom', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+            multiLayer={clothingMultiLayer}
+            onToggleMultiLayer={toggleClothingMultiLayer}
+          />
+        );
+      case 'footwear':
+        return section(
+          'footwear',
+          <FootwearSection
+            value={config.footwear}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('footwear', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+            multiLayer={clothingMultiLayer}
+            onToggleMultiLayer={toggleClothingMultiLayer}
+          />
+        );
+      case 'accessories':
+        return section(
+          'accessories',
+          <AccessoriesSection
+            value={config.accessories}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('accessories', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+          />
+        );
+      case 'materials':
+        return section(
+          'materials',
+          <MaterialsSection
+            artStyle={config.artStyle}
+            value={config.materials}
+            mpfb2={config.mpfb2}
+            onPatch={(values) => patch('materials', values)}
+            onPatchMpfb2={(values) => patch('mpfb2', values)}
+            viewport={viewport}
+            onUpdateViewport={onUpdateViewport}
+          />
+        );
+      case 'shader':
+        return section(
+          'shader',
+          <ShaderSection value={config.shader} onPatch={(values) => patch('shader', values)} onChangeShader={onChangeShader} />
+        );
+      case 'rig':
+        return section(
+          'rig',
+          <RigSection
+            artStyle={config.artStyle}
+            value={config.rig}
+            mpfb2={config.mpfb2}
+            mhpacks={config.mhpacks}
+            onPatch={(values) => patch('rig', values)}
+            onPatchMpfb2={(values) => patch('mpfb2', values)}
+            onPatchMhPacks={(values) => patch('mhpacks', values)}
+            onPatchJoint={patchJoint}
+            animationCheck={animationCheck}
+            onChangeAnimationCheck={onChangeAnimationCheck}
+            ikTelemetry={ikTelemetry}
+            boneWeightDebug={boneWeightDebug}
+            onChangeBoneWeightDebug={onChangeBoneWeightDebug}
+            boneWeightStats={boneWeightStats}
+          />
+        );
+      case 'export':
+        return section(
+          'export',
+          <ExportSection
+            onQuickExportFormat={onQuickExportFormat}
+            onOpenExportModal={onOpenExportModal}
+            onOpenCredits={onOpenCredits}
+          />
+        );
+    }
   };
 
   const activeTabMeta = INSPECTOR_TABS.find((candidate) => candidate.id === tab) ?? INSPECTOR_TABS[0];
@@ -431,8 +471,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         tabIndex={0}
         aria-label="Seções de personalização"
       >
-        {activeTabMeta.sections.map((id) => visibleSections[id])}
+        {activeTabMeta.sections.map((id) => renderSection(id))}
       </div>
     </aside>
   );
-};
+});

@@ -11,11 +11,27 @@ import {
   getMpfb2TargetDeltas,
   getMpfb2VertexGroups,
 } from './data';
-import { getRigRoleNames, resolveMpfb2RigBones } from './rigAdapter';
+import { getRigRoleNames, resolveMpfb2RigBones, resolveMpfb2SingleBoneHead } from './rigAdapter';
 import { mpfb2BoneNamesForCanonical } from './skinWeights';
 import { evaluateCatmullClarkPositions, getMpfb2SubdivisionData } from './subdivision';
 import { computeMpfb2TargetStack } from './targetMapping';
-import { Mpfb2BakedBody, Mpfb2EyeHelperFit, Mpfb2FacePoints } from './types';
+import { Mpfb2BakedBody, Mpfb2EyeHelperFit, Mpfb2FacePoints, Mpfb2ResolvedBoneSegment } from './types';
+
+export interface Mpfb2BakeOptions {
+  forceSubdivisionLevel?: 0 | 1;
+  precomputedSubdivision?: {
+    compactPositions: Float32Array;
+    renderPositions: Float32Array;
+    renderNormals: Float32Array;
+  };
+}
+
+export interface Mpfb2FastPositions {
+  compactPositions: Float32Array;
+  fullPositions: Float32Array;
+  rigBones: Record<string, Mpfb2ResolvedBoneSegment>;
+  height: number;
+}
 
 const HM08_FACE_VERTEX_INDICES = {
   noseBridge: 136,
@@ -46,7 +62,7 @@ export function computeMpfb2BaseStature(config: CharacterConfig): number {
   return 1.72 * clamp(height, 0.72, 1.25) * ageScale;
 }
 
-function computeSeamlessNormals(
+export function computeSeamlessNormals(
   compactPositions: Float32Array,
   compactIndices: Uint32Array
 ): Float32Array {
@@ -129,14 +145,15 @@ function applyHeadRatioScale(
 }
 
 /**
- * Evaluates MPFB2 macrodetails + category `.target.gz` morphs, normalizes to meters,
- * resolves rig joints via MPFB2 strategies, measures anatomical colliders/landmarks,
- * and applies Catmull-Clark level-1 subdivision when requested.
+ * Fast morph-only evaluator: applies MPFB2 macro + category targets + MH pack
+ * targets, normalizes to meters, and resolves head ratio + rig bones without
+ * computing anatomical torso bands, limb radii, normals, or Catmull-Clark.
  */
-export function bakeMpfb2Body(
+export function evaluateMpfb2CompactAndFullPositions(
   config: CharacterConfig,
-  statureOverride?: number
-): Mpfb2BakedBody {
+  statureOverride?: number,
+  options?: { skipRigBones?: boolean }
+): Mpfb2FastPositions {
   const base = getMpfb2BaseMesh();
   const vertexGroups = getMpfb2VertexGroups();
   const macroConfig = getMpfb2MacroConfig();
@@ -172,45 +189,107 @@ export function bakeMpfb2Body(
   }
 
   const compactPositions = new Float32Array(base.positions.length);
-  for (let gi = 0; gi < base.globalToCompact.length; gi++) {
-    const ci = base.globalToCompact[gi];
+  const g2c = base.globalToCompact;
+  for (let gi = 0; gi < g2c.length; gi++) {
+    const ci = g2c[gi];
     if (ci < 0) continue;
-    compactPositions[ci * 3] = full[gi * 3];
-    compactPositions[ci * 3 + 1] = full[gi * 3 + 1];
-    compactPositions[ci * 3 + 2] = full[gi * 3 + 2];
+    const co = ci * 3;
+    const go = gi * 3;
+    compactPositions[co] = full[go];
+    compactPositions[co + 1] = full[go + 1];
+    compactPositions[co + 2] = full[go + 2];
   }
 
-  // Normalize feet on ground, X centered at 0, Z centered on pelvis/ankles
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < compactPositions.length; i += 3) {
-    minX = Math.min(minX, compactPositions[i]);
-    maxX = Math.max(maxX, compactPositions[i]);
-    minY = Math.min(minY, compactPositions[i + 1]);
-    maxY = Math.max(maxY, compactPositions[i + 1]);
+    const x = compactPositions[i];
+    const y = compactPositions[i + 1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
   const baseStature = statureOverride ?? computeMpfb2BaseStature(config);
   const scale = baseStature / Math.max(1e-4, maxY - minY);
-  const cx = (minX + maxX) / 2;
+  const cx = (minX + maxX) * 0.5;
 
-  const preNormRig = resolveMpfb2RigBones(rigDef, full, vertexGroups);
-  // Center Z from hip/ankle landmarks rather than `roles.spine`, which sits at
-  // different depths across presets (e.g. `spine05` vs `mixamorig:Spine`).
-  const hipLZ = preNormRig[roles.thighL]?.head[2];
-  const hipRZ = preNormRig[roles.thighR]?.head[2];
-  const ankLZ = preNormRig[roles.footL]?.head[2];
-  const ankRZ = preNormRig[roles.footR]?.head[2];
+  const hipLZ = resolveMpfb2SingleBoneHead(rigDef, roles.thighL, full, vertexGroups)?.[2];
+  const hipRZ = resolveMpfb2SingleBoneHead(rigDef, roles.thighR, full, vertexGroups)?.[2];
+  const ankLZ = resolveMpfb2SingleBoneHead(rigDef, roles.footL, full, vertexGroups)?.[2];
+  const ankRZ = resolveMpfb2SingleBoneHead(rigDef, roles.footR, full, vertexGroups)?.[2];
   const cz =
     hipLZ !== undefined && hipRZ !== undefined && ankLZ !== undefined && ankRZ !== undefined
       ? ((hipLZ + hipRZ) * 0.5) * 0.65 + ((ankLZ + ankRZ) * 0.5) * 0.35
       : 0.08;
 
-  const normalizePoint = (p: Float32Array, i: number) => {
-    p[i] = (p[i] - cx) * scale;
-    p[i + 1] = (p[i + 1] - minY) * scale;
-    p[i + 2] = (p[i + 2] - cz) * scale;
-  };
-  for (let i = 0; i < compactPositions.length; i += 3) normalizePoint(compactPositions, i);
-  for (let i = 0; i < full.length; i += 3) normalizePoint(full, i);
+  for (let i = 0; i < compactPositions.length; i += 3) {
+    compactPositions[i] = (compactPositions[i] - cx) * scale;
+    compactPositions[i + 1] = (compactPositions[i + 1] - minY) * scale;
+    compactPositions[i + 2] = (compactPositions[i + 2] - cz) * scale;
+  }
+  for (let i = 0; i < full.length; i += 3) {
+    full[i] = (full[i] - cx) * scale;
+    full[i + 1] = (full[i + 1] - minY) * scale;
+    full[i + 2] = (full[i + 2] - cz) * scale;
+  }
+
+  const headRatio = clamp(config.body.headRatio, 0.75, 1.45);
+  if (Math.abs(headRatio - 1) > 1e-4) {
+    const headInfluence = new Float32Array(compactPositions.length / 3);
+    const names = new Set(mpfb2BoneNamesForCanonical(preset, 'Head'));
+    for (const [bone, pairs] of Object.entries(weights)) {
+      if (!names.has(bone)) continue;
+      for (const [gi, w] of pairs) {
+        const ci = g2c[gi];
+        if (ci >= 0 && ci < headInfluence.length) headInfluence[ci] += w;
+      }
+    }
+    const headPivot =
+      resolveMpfb2SingleBoneHead(rigDef, roles.head, full, vertexGroups) ?? [0, baseStature * 0.88, 0];
+    applyHeadRatioScale(
+      compactPositions,
+      full,
+      base.compactToGlobal,
+      g2c,
+      headInfluence,
+      headPivot,
+      headRatio
+    );
+  }
+
+  let finalMinY = Infinity, finalMaxY = -Infinity;
+  for (let i = 1; i < compactPositions.length; i += 3) {
+    const y = compactPositions[i];
+    if (y < finalMinY) finalMinY = y;
+    if (y > finalMaxY) finalMaxY = y;
+  }
+  const height = Math.max(0.3, finalMaxY - finalMinY);
+  const rigBones = options?.skipRigBones
+    ? {}
+    : resolveMpfb2RigBones(rigDef, full, vertexGroups);
+  return { compactPositions, fullPositions: full, rigBones, height };
+}
+
+/**
+ * Evaluates MPFB2 macrodetails + category `.target.gz` morphs, normalizes to meters,
+ * resolves rig joints via MPFB2 strategies, measures anatomical colliders/landmarks,
+ * and applies Catmull-Clark level-1 subdivision when requested.
+ */
+export function bakeMpfb2Body(
+  config: CharacterConfig,
+  statureOverride?: number,
+  options?: Mpfb2BakeOptions
+): Mpfb2BakedBody {
+  const base = getMpfb2BaseMesh();
+  const preset = config.mpfb2.rigPreset;
+  const weights = getMpfb2RigWeights(preset);
+  const roles = getRigRoleNames(preset);
+
+  const fast = evaluateMpfb2CompactAndFullPositions(config, statureOverride);
+  const compactPositions = fast.compactPositions;
+  const full = fast.fullPositions;
+  const H = fast.height;
+  const rigBones = fast.rigBones;
 
   const influence = (canonicals: string[]): Float32Array => {
     const out = new Float32Array(compactPositions.length / 3);
@@ -224,30 +303,7 @@ export function bakeMpfb2Body(
     }
     return out;
   };
-
   const headInfluence = influence(['Head']);
-  const headRatio = clamp(config.body.headRatio, 0.75, 1.45);
-  if (Math.abs(headRatio - 1) > 1e-4) {
-    const preScaleRig = resolveMpfb2RigBones(rigDef, full, vertexGroups);
-    const headPivot = preScaleRig[roles.head]?.head ?? [0, baseStature * 0.88, 0];
-    applyHeadRatioScale(
-      compactPositions,
-      full,
-      base.compactToGlobal,
-      base.globalToCompact,
-      headInfluence,
-      headPivot,
-      headRatio
-    );
-  }
-
-  let finalMinY = Infinity, finalMaxY = -Infinity;
-  for (let i = 1; i < compactPositions.length; i += 3) {
-    finalMinY = Math.min(finalMinY, compactPositions[i]);
-    finalMaxY = Math.max(finalMaxY, compactPositions[i]);
-  }
-  const H = Math.max(0.3, finalMaxY - finalMinY);
-  const rigBones = resolveMpfb2RigBones(rigDef, full, vertexGroups);
 
   // Measure anatomical joints & bands on the morphed base mesh
   const bY = (name: string, fb: number) => rigBones[name]?.head[1] ?? fb;
@@ -446,7 +502,10 @@ export function bakeMpfb2Body(
     (jointDistance(aL, bL, fb) + jointDistance(aR, bR, fb)) * 0.5;
 
   // Render buffers: base hm08 (level 0) or Catmull-Clark subdivided (level 1)
-  const subdivisionLevel = config.mpfb2.subdivisionLevel;
+  const subdivisionLevel: 0 | 1 =
+    options?.forceSubdivisionLevel !== undefined
+      ? options.forceSubdivisionLevel
+      : config.mpfb2.subdivisionLevel;
   let finalCompact: Float32Array = compactPositions;
   let renderPositions: Float32Array;
   let renderNormals: Float32Array;
@@ -456,22 +515,28 @@ export function bakeMpfb2Body(
 
   if (subdivisionLevel === 1) {
     const subData = getMpfb2SubdivisionData(base);
-    const subCompact = evaluateCatmullClarkPositions(compactPositions, base.compactQuads, subData);
-    const subNormals = computeSeamlessNormals(subCompact, subData.compactIndices);
-    const rCount = subData.renderToCompact.length;
-    renderPositions = new Float32Array(rCount * 3);
-    renderNormals = new Float32Array(rCount * 3);
-    for (let ri = 0; ri < rCount; ri++) {
-      const ci = subData.renderToCompact[ri];
-      const ro = ri * 3, co = ci * 3;
-      renderPositions[ro] = subCompact[co];
-      renderPositions[ro + 1] = subCompact[co + 1];
-      renderPositions[ro + 2] = subCompact[co + 2];
-      renderNormals[ro] = subNormals[co];
-      renderNormals[ro + 1] = subNormals[co + 1];
-      renderNormals[ro + 2] = subNormals[co + 2];
+    if (options?.precomputedSubdivision) {
+      finalCompact = options.precomputedSubdivision.compactPositions;
+      renderPositions = options.precomputedSubdivision.renderPositions;
+      renderNormals = options.precomputedSubdivision.renderNormals;
+    } else {
+      const subCompact = evaluateCatmullClarkPositions(compactPositions, base.compactQuads, subData);
+      const subNormals = computeSeamlessNormals(subCompact, subData.compactIndices);
+      const rCount = subData.renderToCompact.length;
+      renderPositions = new Float32Array(rCount * 3);
+      renderNormals = new Float32Array(rCount * 3);
+      for (let ri = 0; ri < rCount; ri++) {
+        const ci = subData.renderToCompact[ri];
+        const ro = ri * 3, co = ci * 3;
+        renderPositions[ro] = subCompact[co];
+        renderPositions[ro + 1] = subCompact[co + 1];
+        renderPositions[ro + 2] = subCompact[co + 2];
+        renderNormals[ro] = subNormals[co];
+        renderNormals[ro + 1] = subNormals[co + 1];
+        renderNormals[ro + 2] = subNormals[co + 2];
+      }
+      finalCompact = subCompact;
     }
-    finalCompact = subCompact;
     renderUvs = subData.uvs;
     renderIndices = subData.indices;
     renderToCompact = subData.renderToCompact;
@@ -541,14 +606,17 @@ export function bakeMpfb2Body(
 
 const bakeCache = new Map<string, Mpfb2BakedBody>();
 
-export function getBakedMpfb2Body(
+export function computeMpfb2BakeCacheKey(
   config: CharacterConfig,
-  statureOverride?: number
-): Mpfb2BakedBody {
+  statureOverride?: number,
+  forceSubdivisionLevel?: 0 | 1
+): string {
   const b = config.body;
   const h = config.head;
   const e = config.eyes;
   const m = config.mpfb2;
+  const effectiveSub =
+    forceSubdivisionLevel !== undefined ? forceSubdivisionLevel : m.subdivisionLevel;
   const statureKey = statureOverride !== undefined ? statureOverride.toFixed(4) : 'auto';
   const mhTargetsKey = config.mhpacks.enabled
     ? Object.entries(config.mhpacks.morphTargets)
@@ -557,7 +625,7 @@ export function getBakedMpfb2Body(
         .map(([k, w]) => `${k}:${w.toFixed(3)}`)
         .join(',')
     : '';
-  const key = [
+  return [
     getMpfb2AssetVersion(),
     getMhPacksAssetVersion(),
     b.gender, b.age, b.height, b.weight, b.musculature, b.muscleDefinition,
@@ -578,19 +646,40 @@ export function getBakedMpfb2Body(
     e.expression, e.mouthStyle,
     m.ancestryAfrican, m.ancestryAsian, m.ancestryCaucasian,
     m.proportions, m.breastCupSize, m.breastFirmness,
-    m.subdivisionLevel, m.rigPreset, m.facialMorphExpressions, m.asymmetry,
+    effectiveSub, m.rigPreset, m.facialMorphExpressions, m.asymmetry,
     m.asymmetry > 0.02 ? config.seed : 'sym',
     mhTargetsKey,
     statureKey,
   ].join('|');
+}
 
-  const cached = bakeCache.get(key);
-  if (cached) return cached;
+export function putBakedMpfb2BodyCache(
+  config: CharacterConfig,
+  baked: Mpfb2BakedBody,
+  statureOverride?: number
+): void {
+  const key = computeMpfb2BakeCacheKey(config, statureOverride, baked.subdivisionLevel);
   if (bakeCache.size > 16) {
     const oldest = bakeCache.keys().next().value;
     if (oldest !== undefined) bakeCache.delete(oldest);
   }
-  const baked = bakeMpfb2Body(config, statureOverride);
+  bakeCache.set(key, baked);
+}
+
+export function getBakedMpfb2Body(
+  config: CharacterConfig,
+  statureOverride?: number,
+  options?: Mpfb2BakeOptions
+): Mpfb2BakedBody {
+  const key = computeMpfb2BakeCacheKey(config, statureOverride, options?.forceSubdivisionLevel);
+
+  const cached = bakeCache.get(key);
+  if (cached && !options?.precomputedSubdivision) return cached;
+  if (bakeCache.size > 16) {
+    const oldest = bakeCache.keys().next().value;
+    if (oldest !== undefined) bakeCache.delete(oldest);
+  }
+  const baked = bakeMpfb2Body(config, statureOverride, options);
   bakeCache.set(key, baked);
   return baked;
 }

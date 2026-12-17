@@ -11,7 +11,7 @@ import {defineConfig} from 'vite';
  * the app serves it itself; without one it loads the published copy from
  * GitHub Pages. VITE_ASSET_BASE_URL overrides the choice. See src/engine/assetBase.ts.
  */
-const PUBLISHED_ASSET_BASE = 'https://raillen.github.io/charcraft-human/assets/';
+const PUBLISHED_ASSET_BASE = 'https://raillen.com/charcraft-human/assets/';
 
 function resolveAssetBaseOverride(): string {
   if (process.env.VITE_ASSET_BASE_URL) {

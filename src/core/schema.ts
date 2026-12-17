@@ -1,4 +1,6 @@
 import {
+  BoneWeightGroupId,
+  BoneWeightOverrides,
   CharacterConfig,
   CharacterPreset,
   LocksMap,
@@ -18,6 +20,7 @@ import {
   HAIR_TEXTURE_CONTROLS,
 } from './catalog';
 import { enforceCompatibility } from './prng';
+import { isValidAnimationId } from '../engine/animation/procedural/catalog';
 
 /**
  * Deserialization boundary for character data.
@@ -192,14 +195,53 @@ export function mergeCharacterConfig(value: unknown): CharacterConfig {
   }
 
   const rigRaw = asRecord(partial.rig);
+  const rigBase = mergeSection(DEFAULT_CHARACTER_CONFIG.rig, partial.rig);
+  const VALID_BONE_GROUPS = new Set<BoneWeightGroupId>([
+    'hips',
+    'spine',
+    'chest',
+    'neck',
+    'head',
+    'shoulders',
+    'upperArms',
+    'forearms',
+    'hands',
+    'thighs',
+    'shins',
+    'feet',
+  ]);
+  const boneWeightOverrides: BoneWeightOverrides = {};
+  if (isPlainObject(rigRaw?.boneWeightOverrides)) {
+    for (const [groupKey, rawAdj] of Object.entries(rigRaw.boneWeightOverrides)) {
+      if (!VALID_BONE_GROUPS.has(groupKey as BoneWeightGroupId)) continue;
+      const adj = asRecord(rawAdj);
+      if (!adj) continue;
+      const gain = clampNumber(adj.gain, 0.2, 2.5, 1.0);
+      const smooth = Math.round(clampNumber(adj.smooth, 0, 6, 0));
+      const contrast = clampNumber(adj.contrast, 0.4, 2.2, 1.0);
+      if (Math.abs(gain - 1) > 1e-3 || smooth > 0 || Math.abs(contrast - 1) > 1e-3) {
+        boneWeightOverrides[groupKey as BoneWeightGroupId] = { gain, smooth, contrast };
+      }
+    }
+  }
+
   const rigMerged = {
-    ...mergeSection(DEFAULT_CHARACTER_CONFIG.rig, partial.rig),
+    ...rigBase,
+    animation: isValidAnimationId(rigRaw?.animation) ? rigRaw.animation : DEFAULT_CHARACTER_CONFIG.rig.animation,
     externalClipId: sanitizeNullableString(rigRaw?.externalClipId, DEFAULT_CHARACTER_CONFIG.rig.externalClipId),
     externalRootMotion: rigRaw?.externalRootMotion === 'full' ? ('full' as const) : ('in-place' as const),
+    ikEnabled: typeof rigBase.ikEnabled === 'boolean' ? rigBase.ikEnabled : true,
+    footLocking: typeof rigBase.footLocking === 'boolean' ? rigBase.footLocking : true,
+    bendyStrength: Number.isFinite(rigBase.bendyStrength) ? Math.min(1, Math.max(0, rigBase.bendyStrength)) : 0.65,
+    lookAtStrength: Number.isFinite(rigBase.lookAtStrength) ? Math.min(1, Math.max(0, rigBase.lookAtStrength)) : 0.6,
+    collisionMargin: Number.isFinite(rigBase.collisionMargin)
+      ? Math.min(0.04, Math.max(0, rigBase.collisionMargin))
+      : 0.012,
     customJoints: mergeSection(
       DEFAULT_CUSTOM_JOINTS,
       isPlainObject(partial.rig) ? partial.rig.customJoints : undefined
     ),
+    boneWeightOverrides,
   };
 
   const merged: CharacterConfig = {
