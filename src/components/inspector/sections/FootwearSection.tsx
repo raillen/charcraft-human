@@ -15,6 +15,8 @@ interface FootwearSectionProps extends SliceSectionProps<FootwearParams> {
   onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
   multiLayer?: boolean;
   onToggleMultiLayer?: () => void;
+  suppressedByCreature?: boolean;
+  creatureMorphologyLabel?: string;
 }
 
 export const FootwearSection: React.FC<FootwearSectionProps> = ({
@@ -22,6 +24,8 @@ export const FootwearSection: React.FC<FootwearSectionProps> = ({
   onPatchMhPacks,
   multiLayer: controlledMultiLayer,
   onToggleMultiLayer,
+  suppressedByCreature,
+  creatureMorphologyLabel,
 }) => {
   const { catalog, loading } = useMhPackCatalog();
   const [localMultiLayer, setLocalMultiLayer] = useState(true);
@@ -40,6 +44,12 @@ export const FootwearSection: React.FC<FootwearSectionProps> = ({
 
   return (
     <div className="space-y-2.5">
+      {suppressedByCreature && (
+        <div className="p-2.5 rounded border border-[#E2E5EA] dark:border-[#2C323F] bg-[#F4F5F7] dark:bg-[#1E222A] text-[11px] leading-snug text-[#475569] dark:text-[#CBD5E1]">
+          Calçados desativados enquanto os pés/pernas estão substituídos por{' '}
+          <strong>{creatureMorphologyLabel ?? 'anatomia bestial'}</strong>.
+        </div>
+      )}
       <EquippedClothingBar
         catalog={catalog}
         mhpacks={mhpacks}

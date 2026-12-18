@@ -1,6 +1,7 @@
 import React from 'react';
-import { ArtStyleId, HeadParams, MhPacksParams, Mpfb2Params } from '../../../types/character';
-import { SelectField, SliderField } from '../../InspectorControls';
+import { CREATURE_EAR_OPTIONS, CREATURE_HORN_OPTIONS } from '../../../core/catalog';
+import { ArtStyleId, CreatureParams, HeadParams, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import { ColorField, SelectField, SliderField } from '../../InspectorControls';
 import { MhPackTargetGroup } from '../../controls/MhPackTargetGroup';
 import { SliceSectionProps } from '../types';
 
@@ -8,7 +9,9 @@ interface HeadSectionProps extends SliceSectionProps<HeadParams> {
   artStyle: ArtStyleId;
   mpfb2: Mpfb2Params;
   mhpacks: MhPacksParams;
+  creature: CreatureParams;
   onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
+  onPatchCreature: (patch: Partial<CreatureParams>) => void;
   onPatchMhTarget: (targetId: string, weight: number) => void;
   onResetMhTargets: () => void;
 }
@@ -24,8 +27,10 @@ export const HeadSection: React.FC<HeadSectionProps> = ({
   value,
   mpfb2,
   mhpacks,
+  creature,
   onPatch,
   onPatchMpfb2,
+  onPatchCreature,
   onPatchMhTarget,
   onResetMhTargets,
 }) => (
@@ -78,6 +83,61 @@ export const HeadSection: React.FC<HeadSectionProps> = ({
     <SliderField label="Tamanho das orelhas" value={value.earSize} min={0.6} max={1.4} defaultValue={1} onChange={(earSize) => onPatch({ earSize })} />
     <SliderField label="Inclinação das orelhas" value={value.earTilt} min={-15} max={15} step={1} unit="°" defaultValue={0} onChange={(earTilt) => onPatch({ earTilt })} />
     <SliderField label="Projeção das orelhas" value={value.earForward} min={-1} max={1} defaultValue={0} onChange={(earForward) => onPatch({ earForward })} />
+
+    <GroupHeader title="Focinho, Chifres & Orelhas Bestiais" />
+    <SliderField
+      label="Focinho"
+      value={creature.snoutLength}
+      min={0}
+      max={1}
+      defaultValue={0}
+      onChange={(snoutLength) => onPatchCreature({ snoutLength })}
+    />
+    <SliderField
+      label="Largura do focinho"
+      value={creature.snoutWidth}
+      min={0.7}
+      max={1.35}
+      defaultValue={1}
+      onChange={(snoutWidth) => onPatchCreature({ snoutWidth })}
+    />
+    <SliderField
+      label="Presas"
+      value={creature.fangSize}
+      min={0}
+      max={1}
+      defaultValue={0}
+      onChange={(fangSize) => onPatchCreature({ fangSize })}
+    />
+    <SelectField
+      label="Chifres"
+      value={creature.hornStyle}
+      options={CREATURE_HORN_OPTIONS}
+      onChange={(hornStyle) => onPatchCreature({ hornStyle })}
+    />
+    {creature.hornStyle !== 'none' && (
+      <>
+        <SliderField
+          label="Tamanho dos chifres"
+          value={creature.hornSize}
+          min={0.5}
+          max={1.6}
+          defaultValue={1}
+          onChange={(hornSize) => onPatchCreature({ hornSize })}
+        />
+        <ColorField
+          label="Cor dos chifres"
+          value={creature.hornColor}
+          onChange={(hornColor) => onPatchCreature({ hornColor })}
+        />
+      </>
+    )}
+    <SelectField
+      label="Orelhas bestiais"
+      value={creature.beastEarStyle}
+      options={CREATURE_EAR_OPTIONS}
+      onChange={(beastEarStyle) => onPatchCreature({ beastEarStyle })}
+    />
 
     <MhPackTargetGroup
       title="Morphs Faciais & Criatura (MakeHuman)"

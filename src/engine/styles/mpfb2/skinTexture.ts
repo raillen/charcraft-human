@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CharacterConfig } from '../../../types/character';
 import { clamp } from '../../../core/math';
 import { getOrCreateTexture } from '../../textures/textureCache';
+import { computeCreatureTextureSignature } from '../../creature/creatureConfig';
+import { applyCreatureSkinPattern } from '../../creature/creatureSkinOverlay';
 import {
   getMpfb2AssetVersion,
   getMpfb2BaseMesh,
@@ -343,6 +345,7 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
     face.facialHairColor,
     eyes.lipColor,
     eyes.lipFullness.toFixed(2),
+    computeCreatureTextureSignature(config.creature),
   ].join('|');
 
   return getOrCreateTexture(key, res, materials.textureFilter, true, (ctx, size) => {
@@ -472,6 +475,11 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
           r *= 1 - contourDark;
           g *= 1 - contourDark * 1.04;
           b *= 1 - contourDark * 1.06;
+
+          // 3b. Procedural creature skin pattern (scales, fur, stripes, spots, chitin)
+          if (config.creature && config.creature.skinPattern !== 'none' && config.creature.skinPatternIntensity > 0.01) {
+            [r, g, b] = applyCreatureSkinPattern(r, g, b, x, y, z, config.creature);
+          }
 
           // 4. Fingernails & Toenails (MPFB2 masks)
           const nailMask = Math.max(fNailMap, tNailMap);

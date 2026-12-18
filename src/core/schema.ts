@@ -261,6 +261,7 @@ export function mergeCharacterConfig(value: unknown): CharacterConfig {
     materials: mergeSection(DEFAULT_CHARACTER_CONFIG.materials, partial.materials),
     shader: mergeSection(DEFAULT_CHARACTER_CONFIG.shader, partial.shader),
     rig: rigMerged,
+    creature: mergeSection(DEFAULT_CHARACTER_CONFIG.creature, partial.creature),
     mpfb2: mergeSection(DEFAULT_CHARACTER_CONFIG.mpfb2, partial.mpfb2),
     mhpacks: sanitizeMhPacks(partial.mhpacks),
   };

@@ -21,6 +21,7 @@ import {
   getMhPackMeshMeta,
   resolveMhPackSkinTextures,
 } from '../../mhpacks';
+import { computeHiddenBodyQuads } from '../../mhpacks/builder';
 import { Hm08BodySupport, StyleModule } from '../types';
 import { getMpfb2BaseMesh, getMpfb2FullPositions, getMpfb2RigWeights, isMpfb2Ready } from './data';
 import { ensureMpfb2AssetsForConfig } from './assetLoader';
@@ -30,6 +31,17 @@ import { accumulateCanonicalGlobalWeights, buildMpfb2SkinWeights } from './skinW
 import { getMpfb2SubdivisionData } from './subdivision';
 import { createMpfb2SkinNormalTexture, createMpfb2SkinTexture } from './skinTexture';
 import { prepareGeometryForGpuMorphs } from './gpuMorphTargets';
+import { DEFAULT_CREATURE_PARAMS, isLevel2ContinuousBody } from '../../creature/creatureConfig';
+import { buildCreatureEyePupil, buildCreatureHeadAttachments } from '../../creature/creatureAttachments';
+import { computeLevel2WaistCutY } from '../../creature/creatureFaceSculpt';
+import {
+  buildCreatureLowerBodyAndTail,
+  computeCreatureAnkleStumps,
+  computeCreatureDeletedGlobalVerts,
+} from '../../creature/creatureHybridBody';
+import { filterCreatureCleanCutIndices } from '../../creature/creatureMeshWeld';
+import { buildCreatureShellFurMesh } from '../../creature/shellFurSystem';
+import { mpfb2BoneNamesForCanonical } from './skinWeights';
 
 function makeAnchor(
   worldPt: [number, number, number],
@@ -158,19 +170,126 @@ function buildBody(ctx: ModuleBuildContext): void {
   const weights = getMpfb2RigWeights(config.mpfb2.rigPreset);
   const skinTex = createMpfb2SkinTexture(config);
 
-  if (config.mhpacks.enabled && config.mhpacks.proxyId && !config.rig.showBaseMesh) {
+  if (
+    config.mhpacks.enabled &&
+    config.mhpacks.proxyId &&
+    !config.rig.showBaseMesh &&
+    !isLevel2ContinuousBody(config.creature)
+  ) {
     const support = buildMpfb2Hm08Support(config, ctx.rig);
     if (support && buildMhPackProxyBody(ctx, support, skinTex)) return;
   }
 
-  const filteredIndices = filterBodyIndicesByDeletedVerts(
-    baked.indices,
-    baked.renderToCompact,
+  // Merge Level 1/2 creature lower-body occlusion mask (waist cut for naga/mermaid, ankle cut for hooves/paws)
+  const cInf = (canonicals: string[]): Float32Array => {
+    const out = new Float32Array(base.compactToGlobal.length);
+    const names = new Set(canonicals.flatMap((c) => mpfb2BoneNamesForCanonical(config.mpfb2.rigPreset, c)));
+    for (const [bone, pairs] of Object.entries(weights)) {
+      if (!names.has(bone)) continue;
+      for (const [gi, w] of pairs) {
+        const ci = base.globalToCompact[gi];
+        if (ci >= 0 && ci < out.length) out[ci] += w;
+      }
+    }
+    return out;
+  };
+  const baseCompactForMask =
+    baked.subdivisionLevel === 1
+      ? baked.compactPositions.subarray(0, base.compactToGlobal.length * 3)
+      : baked.compactPositions;
+  const waistCutY = baked.waistRim?.waistCutY ?? computeLevel2WaistCutY(baked.hipY, baked.neckY);
+  const footWeightsForMask = cInf(['Foot_L', 'Foot_R']);
+  const ankleCutYOverride = baked.waistRim?.ankleCutY;
+  const ankleStumps =
+    baked.waistRim?.ankleRingL || baked.waistRim?.ankleRingR
+      ? {
+          L: baked.waistRim.ankleRingL
+            ? {
+                x: baked.waistRim.ankleRingL.cx,
+                y: baked.waistRim.ankleRingL.cy,
+                z: baked.waistRim.ankleRingL.cz,
+                rx: baked.waistRim.ankleRingL.rx,
+                rz: baked.waistRim.ankleRingL.rz,
+              }
+            : undefined,
+          R: baked.waistRim.ankleRingR
+            ? {
+                x: baked.waistRim.ankleRingR.cx,
+                y: baked.waistRim.ankleRingR.cy,
+                z: baked.waistRim.ankleRingR.cz,
+                rx: baked.waistRim.ankleRingR.rx,
+                rz: baked.waistRim.ankleRingR.rz,
+              }
+            : undefined,
+        }
+      : computeCreatureAnkleStumps(
+          baseCompactForMask,
+          footWeightsForMask,
+          baked.ankleY,
+          config.creature,
+          ankleCutYOverride
+        );
+  const creatureDeleted = computeCreatureDeletedGlobalVerts(
+    baseCompactForMask,
     base.compactToGlobal,
-    ctx.deletedGlobalVerts,
-    baked.subdivisionLevel,
-    base.compactQuads
+    base.totalGlobalVertices,
+    footWeightsForMask,
+    cInf(['UpperArm_L', 'UpperArm_R', 'Forearm_L', 'Forearm_R', 'Hand_L', 'Hand_R']),
+    waistCutY,
+    baked.ankleY,
+    config.creature,
+    ankleCutYOverride
   );
+
+  // First apply strict quad-level creature cut on L1 so zero orphan `(e, fc, e)` sub-triangles
+  // ever survive below the ankle/waist cut, while preserving garment occlusion on remaining quads!
+  let filteredIndices: Uint32Array;
+  const quadCount = base.compactQuads.length / 4;
+  if (baked.subdivisionLevel === 1 && baked.indices.length === quadCount * 24) {
+    const garmentHidden = ctx.deletedGlobalVerts
+      ? computeHiddenBodyQuads(base.compactQuads, base.compactToGlobal, ctx.deletedGlobalVerts, 1)
+      : null;
+    const maxG = creatureDeleted ? creatureDeleted.length : 0;
+    const kept: number[] = [];
+    for (let q = 0; q < quadCount; q++) {
+      if (garmentHidden && garmentHidden[q]) continue;
+      if (creatureDeleted) {
+        const qb = q * 4;
+        let hit = false;
+        for (let k = 0; k < 4; k++) {
+          const ci = base.compactQuads[qb + k];
+          const gi = ci >= 0 && ci < base.compactToGlobal.length ? base.compactToGlobal[ci] : -1;
+          if (gi >= 0 && gi < maxG && creatureDeleted[gi] === 1) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) continue;
+      }
+      const ib = q * 24;
+      for (let k = 0; k < 24; k++) {
+        kept.push(baked.indices[ib + k]);
+      }
+    }
+    filteredIndices = new Uint32Array(kept);
+  } else {
+    const garmentFiltered = filterBodyIndicesByDeletedVerts(
+      baked.indices,
+      baked.renderToCompact,
+      base.compactToGlobal,
+      ctx.deletedGlobalVerts,
+      baked.subdivisionLevel,
+      base.compactQuads
+    );
+    filteredIndices = filterCreatureCleanCutIndices(
+      garmentFiltered,
+      baked.renderToCompact,
+      base.compactToGlobal,
+      creatureDeleted,
+      baked.subdivisionLevel,
+      base.compactQuads
+    );
+  }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(baked.positions, 3));
@@ -219,6 +338,86 @@ function buildBody(ctx: ModuleBuildContext): void {
   mesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
   const group = new THREE.Group();
   group.add(mesh);
+
+  // Attach optimized WebGL2 single-draw-call shell fur pass (`fur-threejs` technique).
+  // On L1 subdivision, build fur from the coarse L0 hm08 cage so WebGL2 stays ~3× faster (<200k tris)!
+  if (!wireframe && config.creature && config.creature.skinPattern === 'fur') {
+    let furSourceGeo: THREE.BufferGeometry = geo;
+    let disposeFurSource = false;
+    if (baked.subdivisionLevel === 1) {
+      const l0GarmentFiltered = filterBodyIndicesByDeletedVerts(
+        base.indices,
+        base.renderToCompact,
+        base.compactToGlobal,
+        ctx.deletedGlobalVerts,
+        0,
+        base.compactQuads
+      );
+      const l0Filtered = filterCreatureCleanCutIndices(
+        l0GarmentFiltered,
+        base.renderToCompact,
+        base.compactToGlobal,
+        creatureDeleted
+      );
+      const rLen = base.renderToCompact.length;
+      const l0Pos = new Float32Array(rLen * 3);
+      for (let rv = 0; rv < rLen; rv++) {
+        const ci = base.renderToCompact[rv];
+        l0Pos[rv * 3] = baked.compactPositions[ci * 3];
+        l0Pos[rv * 3 + 1] = baked.compactPositions[ci * 3 + 1];
+        l0Pos[rv * 3 + 2] = baked.compactPositions[ci * 3 + 2];
+      }
+      const l0Skin = buildMpfb2SkinWeights(
+        config.mpfb2.rigPreset,
+        base.globalToCompact,
+        base.positions.length / 3,
+        base.compactQuads,
+        weights,
+        boneNames,
+        base.renderToCompact,
+        undefined
+      );
+      const l0Geo = new THREE.BufferGeometry();
+      l0Geo.setAttribute('position', new THREE.BufferAttribute(l0Pos, 3));
+      l0Geo.setAttribute('uv', new THREE.BufferAttribute(base.uvs, 2));
+      l0Geo.setAttribute('skinIndex', new THREE.BufferAttribute(l0Skin.skinIndex, 4));
+      l0Geo.setAttribute('skinWeight', new THREE.BufferAttribute(l0Skin.skinWeight, 4));
+      l0Geo.setIndex(new THREE.BufferAttribute(l0Filtered, 1));
+      l0Geo.computeVertexNormals();
+      furSourceGeo = l0Geo;
+      disposeFurSource = true;
+    }
+
+    const shellFurMesh = buildCreatureShellFurMesh({
+      bodyGeometry: furSourceGeo,
+      skeleton: ctx.rig.skeleton,
+      hipY: baked.hipY,
+      neckY: baked.neckY,
+      ankleCutY: ankleCutYOverride,
+      baseOffset: baked.subdivisionLevel === 1 ? 0.0042 : 0.0012,
+      hasBottomGarment: Boolean(config.mhpacks.bottomId),
+      creature: config.creature,
+      skinColorHex: config.body.skinColor,
+      polyDensity: config.materials.polyDensity,
+    });
+    if (disposeFurSource) furSourceGeo.dispose();
+    if (shellFurMesh) {
+      group.add(shellFurMesh);
+    }
+  }
+
+  ctx.rig.creatureProfile = config.creature ?? DEFAULT_CREATURE_PARAMS;
+  buildCreatureLowerBodyAndTail(
+    ctx,
+    group,
+    waistCutY,
+    baked.waistRim?.waistRimRx ?? baked.waistW,
+    baked.waistRim?.waistRimRz ?? baked.torsoDepth * 0.85,
+    baked.waistRim?.waistRimCenterX ?? 0,
+    baked.waistRim?.waistRimCenterZ ?? 0,
+    ankleStumps
+  );
+
   ctx.addOutline(group, config);
   ctx.register('body', ctx.rig.root, group);
 }
@@ -310,12 +509,17 @@ function buildHead(ctx: ModuleBuildContext): void {
       iris.userData.noOutline = true;
       eyePivot.add(iris);
 
-      const pupilAngle = irisAngle * 0.46 * THREE.MathUtils.clamp(config.eyes.pupilSize, 0.55, 1.35);
-      const pupilGeo = new THREE.SphereGeometry(eyeRadius * 1.024, 16, 8, 0, Math.PI * 2, 0, pupilAngle);
-      pupilGeo.rotateX(Math.PI / 2);
-      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.userData.noOutline = true;
-      eyePivot.add(pupil);
+      const pupilBuilt = buildCreatureEyePupil(
+        eyeRadius,
+        irisAngle,
+        config.eyes.pupilSize,
+        config.creature?.pupilShape ?? 'round',
+        pupilMat,
+        irisMat
+      );
+      for (const pm of pupilBuilt.meshes) {
+        eyePivot.add(pm);
+      }
 
       const spec1 = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 0.11, 8, 6), highlightMat);
       spec1.position.set(-eyeRadius * 0.21, eyeRadius * 0.22, eyeRadius * 0.97);
@@ -422,6 +626,17 @@ function buildHead(ctx: ModuleBuildContext): void {
     }
   }
 
+  buildCreatureHeadAttachments({
+    ctx,
+    group,
+    config,
+    wireframe,
+    landmarks: lm,
+    headOrigin,
+    cranium: baked.cranium,
+    skullPositions: baked.compactPositions,
+  });
+
   ctx.addOutline(group, config);
   ctx.register('head', ctx.rig.head, group);
 }
@@ -509,6 +724,7 @@ export const mpfb2Style: StyleModule = {
     return getBakedMpfb2Body(config, totalHeight).cranium;
   },
   placeRig: (rig: HumanoidRig, metrics: BodyMetrics, config: CharacterConfig): void => {
+    rig.creatureProfile = config.creature ?? DEFAULT_CREATURE_PARAMS;
     if (!isMpfb2Ready(config.mpfb2.rigPreset)) {
       resetRigToRestPose(rig, metrics);
       return;

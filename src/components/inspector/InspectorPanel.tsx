@@ -11,8 +11,14 @@ import {
   Smiley,
   TShirt,
 } from '@phosphor-icons/react';
-import { ColorPalette } from '../../core/catalog';
+import { CREATURE_MORPHOLOGY_OPTIONS, ColorPalette } from '../../core/catalog';
 import { adaptCharacterToGender } from '../../core/prng';
+import {
+  DEFAULT_CREATURE_PARAMS,
+  resolveCreaturePresetPatch,
+  shouldSuppressBottomWardrobe,
+  shouldSuppressFootwearWardrobe,
+} from '../../engine/creature/creatureConfig';
 import {
   AnimationCheckState,
   ArtStyleId,
@@ -20,6 +26,7 @@ import {
   BoneWeightGroupStats,
   CharacterConfig,
   CharacterPreset,
+  CreatureMorphology,
   LockableSection,
   LocksMap,
   RigIkTelemetry,
@@ -194,7 +201,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
           'assetType',
           <AssetTypeSection
             value={config.assetCategory}
-            onChange={(assetCategory) => onUpdateConfig((prev) => ({ ...prev, assetCategory }))}
+            onChange={(assetCategory) =>
+              onUpdateConfig((prev) => {
+                if (assetCategory === 'creature' && prev.creature.morphology === 'humanoid') {
+                  return {
+                    ...prev,
+                    assetCategory,
+                    creature: {
+                      ...DEFAULT_CREATURE_PARAMS,
+                      ...prev.creature,
+                      ...resolveCreaturePresetPatch('minotaur'),
+                    },
+                  };
+                }
+                if (assetCategory === 'human' && prev.creature.morphology !== 'humanoid') {
+                  return {
+                    ...prev,
+                    assetCategory,
+                    creature: { ...DEFAULT_CREATURE_PARAMS },
+                  };
+                }
+                return { ...prev, assetCategory };
+              })
+            }
           />
         );
       case 'artStyle':
@@ -221,9 +250,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             value={config.body}
             mpfb2={config.mpfb2}
             mhpacks={config.mhpacks}
+            creature={config.creature}
             onPatch={(patchValues) => patch('body', patchValues)}
             onPatchMpfb2={(patchValues) => patch('mpfb2', patchValues)}
             onPatchMhPacks={(patchValues) => patch('mhpacks', patchValues)}
+            onPatchCreature={(values) => patch('creature', values)}
+            onSelectMorphology={(morphology: CreatureMorphology) =>
+              onUpdateConfig((prev) => ({
+                ...prev,
+                assetCategory: morphology === 'humanoid' ? 'human' : 'creature',
+                creature: {
+                  ...DEFAULT_CREATURE_PARAMS,
+                  ...resolveCreaturePresetPatch(morphology),
+                },
+              }))
+            }
             onPatchMhTarget={patchMhTarget}
             onResetMhTargets={resetMhTargets}
             onGenderChange={(gender) => onUpdateConfig((prev) => adaptCharacterToGender(prev, gender))}
@@ -239,8 +280,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             value={config.head}
             mpfb2={config.mpfb2}
             mhpacks={config.mhpacks}
+            creature={config.creature}
             onPatch={(values) => patch('head', values)}
             onPatchMpfb2={(values) => patch('mpfb2', values)}
+            onPatchCreature={(values) => patch('creature', values)}
             onPatchMhTarget={patchMhTarget}
             onResetMhTargets={resetMhTargets}
           />
@@ -263,9 +306,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             value={config.eyes}
             mpfb2={config.mpfb2}
             mhpacks={config.mhpacks}
+            creature={config.creature}
             onPatch={(values) => patch('eyes', values)}
             onPatchMpfb2={(values) => patch('mpfb2', values)}
             onPatchMhPacks={(values) => patch('mhpacks', values)}
+            onPatchCreature={(values) => patch('creature', values)}
             onExpressionChange={(expression) => patchExpression(expression, config.eyes.eyebrowStyle)}
           />
         );
@@ -293,7 +338,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             onToggleLock={onToggleLock}
           />
         );
-      case 'bottom':
+      case 'bottom': {
+        const creatureLabel = CREATURE_MORPHOLOGY_OPTIONS.find(
+          (o) => o.id === config.creature.morphology
+        )?.label;
         return section(
           'bottom',
           <BottomSection
@@ -303,9 +351,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             onPatchMhPacks={(values) => patch('mhpacks', values)}
             multiLayer={clothingMultiLayer}
             onToggleMultiLayer={toggleClothingMultiLayer}
+            suppressedByCreature={shouldSuppressBottomWardrobe(config.creature)}
+            creatureMorphologyLabel={creatureLabel}
           />
         );
-      case 'footwear':
+      }
+      case 'footwear': {
+        const creatureLabel = CREATURE_MORPHOLOGY_OPTIONS.find(
+          (o) => o.id === config.creature.morphology
+        )?.label;
         return section(
           'footwear',
           <FootwearSection
@@ -315,8 +369,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
             onPatchMhPacks={(values) => patch('mhpacks', values)}
             multiLayer={clothingMultiLayer}
             onToggleMultiLayer={toggleClothingMultiLayer}
+            suppressedByCreature={shouldSuppressFootwearWardrobe(config.creature)}
+            creatureMorphologyLabel={creatureLabel}
           />
         );
+      }
       case 'accessories':
         return section(
           'accessories',

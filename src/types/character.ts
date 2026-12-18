@@ -598,6 +598,42 @@ export interface Mpfb2Params {
   asymmetry: number; // 0 - 1
 }
 
+export type CreatureMorphology =
+  | 'humanoid'
+  | 'minotaur'
+  | 'faun'
+  | 'werewolf'
+  | 'naga'
+  | 'mermaid';
+
+export type CreatureLegType = 'human' | 'digitigrade' | 'hoofed' | 'pawed';
+export type CreatureTailType = 'none' | 'bovine' | 'lupine' | 'serpent' | 'mermaid';
+export type CreatureHornStyle = 'none' | 'bull' | 'ram' | 'devil' | 'stag' | 'crest';
+export type CreatureEarStyle = 'human' | 'pointed_elf' | 'lupine' | 'feline' | 'bovine' | 'fin';
+export type CreaturePupilShape = 'round' | 'slit_vertical' | 'goat_horizontal' | 'glow';
+export type CreatureSkinPattern = 'none' | 'scales' | 'fur' | 'stripes' | 'spots' | 'chitin';
+
+export interface CreatureParams {
+  morphology: CreatureMorphology;
+  legType: CreatureLegType;
+  tailType: CreatureTailType;
+  tailLength: number; // 0.6 - 1.6
+  tailThickness: number; // 0.6 - 1.5
+  tailCoil: number; // 0 - 1
+  finScale: number; // 0 - 1.4
+  snoutLength: number; // 0 - 1
+  snoutWidth: number; // 0.7 - 1.35
+  fangSize: number; // 0 - 1
+  hornStyle: CreatureHornStyle;
+  hornSize: number; // 0.5 - 1.6
+  hornColor: string;
+  beastEarStyle: CreatureEarStyle;
+  pupilShape: CreaturePupilShape;
+  skinPattern: CreatureSkinPattern;
+  skinPatternColor: string;
+  skinPatternIntensity: number; // 0 - 1
+}
+
 export interface CharacterConfig {
   assetCategory: AssetCategoryId;
   artStyle: ArtStyleId;
@@ -614,6 +650,7 @@ export interface CharacterConfig {
   materials: MaterialSettings;
   shader: ShaderParams;
   rig: RigParams;
+  creature: CreatureParams;
   mpfb2: Mpfb2Params;
   mhpacks: MhPacksParams;
 }
@@ -655,6 +692,7 @@ export type LockableSection =
   | 'accessories'
   | 'materials'
   | 'shader'
+  | 'creature'
   | 'mhpacks';
 
 export type LocksMap = Record<string, boolean>;

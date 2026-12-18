@@ -317,6 +317,64 @@ function getOrBuildHelperTransferTable(
   return table;
 }
 
+/**
+ * Transfers a compact body vertex displacement field (`positions - preSculptCompact`)
+ * smoothly onto all `full` helper vertices (`helper-tights`, `helper-skirt`,
+ * `helper-hair`, eye helpers, and skeleton joint cubes).
+ */
+export function syncHm08HelpersFromCompactDelta(
+  compactPositions: Float32Array,
+  preSculptCompact: Float32Array,
+  full: Float32Array,
+  compactToGlobal: Int32Array,
+  baseFullPositions?: Float32Array,
+  globalToCompact?: Int32Array
+): void {
+  const compactCount = compactToGlobal.length;
+  const fullCount = full.length / 3;
+  for (let ci = 0; ci < compactCount; ci++) {
+    const go = compactToGlobal[ci] * 3;
+    const co = ci * 3;
+    full[go] = compactPositions[co];
+    full[go + 1] = compactPositions[co + 1];
+    full[go + 2] = compactPositions[co + 2];
+  }
+
+  const bodyDelta = new Float32Array(compactCount * 3);
+  for (let i = 0; i < compactCount * 3; i++) {
+    bodyDelta[i] = compactPositions[i] - preSculptCompact[i];
+  }
+
+  let table: HelperTransferTable;
+  if (baseFullPositions && globalToCompact) {
+    table = getOrBuildHelperTransferTable(baseFullPositions, globalToCompact, compactToGlobal);
+  } else {
+    const g2c = new Int32Array(fullCount).fill(-1);
+    for (let ci = 0; ci < compactCount; ci++) g2c[compactToGlobal[ci]] = ci;
+    table = getOrBuildHelperTransferTable(full, g2c, compactToGlobal);
+  }
+
+  const { helperGlobals, neighborCompact, neighborWeights } = table;
+  const helperCount = helperGlobals.length;
+  for (let hi = 0; hi < helperCount; hi++) {
+    const go = helperGlobals[hi] * 3;
+    const baseK = hi * HELPER_KNN;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    for (let k = 0; k < HELPER_KNN; k++) {
+      const co = neighborCompact[baseK + k] * 3;
+      const w = neighborWeights[baseK + k];
+      dx += bodyDelta[co] * w;
+      dy += bodyDelta[co + 1] * w;
+      dz += bodyDelta[co + 2] * w;
+    }
+    full[go] += dx;
+    full[go + 1] += dy;
+    full[go + 2] += dz;
+  }
+}
+
 function resolveTorsoShapeOffsets(shape: CharacterConfig['body']['torsoShape']) {
   switch (shape) {
     case 'athletic':

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LEGACY_HAIR_TO_MHPACK } from '../../core/catalog';
 import { CharacterConfig } from '../../types/character';
+import { shouldSuppressWardrobeSlot } from '../creature/creatureConfig';
 import type { LoadedCinevvaClip } from '../animation/cinevva/loader';
 import { parseMpfb2TargetText } from '../styles/mpfb2/data';
 import type { Mpfb2VertexDeltas } from '../styles/mpfb2/types';
@@ -398,18 +399,31 @@ export function collectActiveMhPackMeshes(config: CharacterConfig): ActiveMhPack
   pushMesh(config.mhpacks.facialhairId, config.mhpacks.facialhairMaterialId);
 
   if (!baseMeshOnly) {
+    const cr = config.creature;
     pushMesh(resolveEffectiveHairId(config), config.mhpacks.hairMaterialId);
-    pushMesh(config.mhpacks.underwearId, config.mhpacks.underwearMaterialId);
-    pushMesh(config.mhpacks.bottomId, config.mhpacks.bottomMaterialId);
+    if (!shouldSuppressWardrobeSlot('underwear', cr)) {
+      pushMesh(config.mhpacks.underwearId, config.mhpacks.underwearMaterialId);
+    }
+    if (!shouldSuppressWardrobeSlot('bottom', cr)) {
+      pushMesh(config.mhpacks.bottomId, config.mhpacks.bottomMaterialId);
+    }
     pushMesh(config.mhpacks.topId, config.mhpacks.topMaterialId);
-    pushMesh(config.mhpacks.dressId, config.mhpacks.dressMaterialId);
-    pushMesh(config.mhpacks.suitId, config.mhpacks.suitMaterialId);
-    pushMesh(config.mhpacks.footwearId, config.mhpacks.footwearMaterialId);
+    if (!shouldSuppressWardrobeSlot('dress', cr)) {
+      pushMesh(config.mhpacks.dressId, config.mhpacks.dressMaterialId);
+    }
+    if (!shouldSuppressWardrobeSlot('suit', cr)) {
+      pushMesh(config.mhpacks.suitId, config.mhpacks.suitMaterialId);
+    }
+    if (!shouldSuppressWardrobeSlot('footwear', cr)) {
+      pushMesh(config.mhpacks.footwearId, config.mhpacks.footwearMaterialId);
+    }
     pushMesh(config.mhpacks.glovesId, config.mhpacks.glovesMaterialId);
     pushMesh(config.mhpacks.hatId, config.mhpacks.hatMaterialId);
     pushMesh(config.mhpacks.eyewearId, config.mhpacks.eyewearMaterialId);
     pushMesh(config.mhpacks.facewearId, config.mhpacks.facewearMaterialId);
     for (const cloth of config.mhpacks.extraClothes ?? []) {
+      const meta = getMhPackMeshMeta(cloth.id);
+      if (meta && shouldSuppressWardrobeSlot(meta.slot, cr)) continue;
       pushMesh(cloth.id, cloth.materialId);
     }
     for (const acc of config.mhpacks.accessories) {

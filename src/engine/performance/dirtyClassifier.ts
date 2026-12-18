@@ -1,4 +1,9 @@
 import { CharacterConfig } from '../../types/character';
+import {
+  computeCreatureGeometrySignature,
+  computeCreatureHm08MorphSignature,
+  computeCreatureTextureSignature,
+} from '../creature/creatureConfig';
 
 export interface SingleNumericSliderDiff {
   /** Dot-separated path, e.g. 'body.shoulderWidth', 'head.faceWidth', 'mpfb2.proportions', or 'mhpacks.morphTargets.<id>'. */
@@ -186,7 +191,7 @@ function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknow
  */
 export function buildBodyGeometrySignature(config: CharacterConfig): string {
   const b = config.body;
-  return BODY_GEOMETRY_KEYS.map((k) => String(b[k])).join('|');
+  return `${BODY_GEOMETRY_KEYS.map((k) => String(b[k])).join('|')}|${computeCreatureGeometrySignature(config.creature)}`;
 }
 
 /**
@@ -218,6 +223,7 @@ export function buildSkinAppearanceSignature(config: CharacterConfig): string {
     m.textureFilter,
     m.handPaintedShading,
     m.seamDetail,
+    computeCreatureTextureSignature(config.creature),
   ].join('|');
 }
 
@@ -231,6 +237,7 @@ export function buildHm08FaceMorphSignature(config: CharacterConfig): string {
   return [
     ...HEAD_MORPH_KEYS.map((k) => String(h[k])),
     ...EYE_MORPH_KEYS.map((k) => String(e[k])),
+    computeCreatureHm08MorphSignature(config.creature),
   ].join('|');
 }
 
@@ -254,7 +261,8 @@ export function detectSingleNumericMorphSliderDiff(
     prev.head.earStyle !== next.head.earStyle ||
     prev.eyes.expression !== next.eyes.expression ||
     prev.eyes.mouthStyle !== next.eyes.mouthStyle ||
-    prev.mhpacks.enabled !== next.mhpacks.enabled
+    prev.mhpacks.enabled !== next.mhpacks.enabled ||
+    computeCreatureGeometrySignature(prev.creature) !== computeCreatureGeometrySignature(next.creature)
   ) {
     return null;
   }
@@ -434,11 +442,17 @@ export function classifyConfigChange(
   const seedAffectsBody =
     prev.seed !== next.seed && (next.mpfb2.asymmetry > 0.02 || next.artStyle !== 'mpfb2');
 
+  const creatureGeomChanged =
+    computeCreatureGeometrySignature(prev.creature) !== computeCreatureGeometrySignature(next.creature);
+  const creatureTexChanged =
+    computeCreatureTextureSignature(prev.creature) !== computeCreatureTextureSignature(next.creature);
+
   const bodyGeometryChanged =
     styleOrStructuralChanged ||
     bodyGeomChanged ||
     mpfb2GeomChanged ||
     mhTargetsChanged ||
+    creatureGeomChanged ||
     seedAffectsBody;
 
   const faceMorphChanged = headMorphChanged || eyeMorphChanged;
@@ -455,6 +469,7 @@ export function classifyConfigChange(
     skinRoughnessChanged ||
     bodySkinChanged ||
     faceAppearanceChanged ||
+    creatureTexChanged ||
     hairPrimaryColorChanged ||
     eyeColorChanged;
 
@@ -466,11 +481,12 @@ export function classifyConfigChange(
     !anyGeometryOrWardrobeChanged &&
     !bodySkinChanged &&
     !faceAppearanceChanged &&
+    !creatureTexChanged &&
     !hairPrimaryColorChanged &&
     !eyeColorChanged &&
     !shaderUniformChanged;
   const skinAppearanceOnly =
-    (bodySkinChanged || faceAppearanceChanged) &&
+    (bodySkinChanged || faceAppearanceChanged || creatureTexChanged) &&
     !anyGeometryOrWardrobeChanged &&
     !hairPrimaryColorChanged &&
     !eyeColorChanged;
@@ -479,6 +495,7 @@ export function classifyConfigChange(
     !anyGeometryOrWardrobeChanged &&
     !bodySkinChanged &&
     !faceAppearanceChanged &&
+    !creatureTexChanged &&
     !skinRoughnessChanged &&
     !eyeColorChanged;
   const eyeColorOnly =
@@ -486,6 +503,7 @@ export function classifyConfigChange(
     !anyGeometryOrWardrobeChanged &&
     !bodySkinChanged &&
     !faceAppearanceChanged &&
+    !creatureTexChanged &&
     !skinRoughnessChanged &&
     !hairPrimaryColorChanged;
 
@@ -498,6 +516,7 @@ export function classifyConfigChange(
     !eyeOtherChanged &&
     !bodySkinChanged &&
     !faceAppearanceChanged &&
+    !creatureTexChanged &&
     !skinRoughnessChanged;
 
   const headGarmentsAffected = Boolean(
@@ -518,6 +537,7 @@ export function classifyConfigChange(
     !mhWardrobeChanged &&
     !bodySkinChanged &&
     !faceAppearanceChanged &&
+    !creatureTexChanged &&
     !skinRoughnessChanged &&
     !hairPrimaryColorChanged &&
     !hairOtherChanged &&

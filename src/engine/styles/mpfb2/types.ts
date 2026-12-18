@@ -153,4 +153,14 @@ export interface Mpfb2BakedBody {
     center: [number, number, number];
     radii: [number, number, number];
   };
+  waistRim?: {
+    waistCutY: number;
+    waistRimRx: number;
+    waistRimRz: number;
+    waistRimCenterX: number;
+    waistRimCenterZ: number;
+    ankleCutY?: number;
+    ankleRingL?: { cx: number; cy: number; cz: number; rx: number; rz: number; side: 1 | -1 };
+    ankleRingR?: { cx: number; cy: number; cz: number; rx: number; rz: number; side: 1 | -1 };
+  };
 }

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CharacterConfig } from '../../../types/character';
 import { clamp } from '../../../core/math';
 import { getOrCreateTexture } from '../../textures/textureCache';
+import { computeCreatureTextureSignature } from '../../creature/creatureConfig';
+import { applyCreatureSkinPattern } from '../../creature/creatureSkinOverlay';
 import { getBaseMesh } from './data';
 import type { BakedBody } from './morph';
 
@@ -167,6 +169,7 @@ export function createMakeHumanSkinTexture(
     face.facialHairColor,
     eyes.lipColor,
     eyes.lipFullness.toFixed(2),
+    computeCreatureTextureSignature(config.creature),
   ].join('|');
 
   return getOrCreateTexture(key, res, materials.textureFilter, true, (ctx, size) => {
@@ -251,6 +254,11 @@ export function createMakeHumanSkinTexture(
           r *= 1 - contourDark;
           g *= 1 - contourDark * 1.04;
           b *= 1 - contourDark * 1.06;
+
+          // 3b. Procedural creature skin pattern (scales, fur, stripes, spots, chitin)
+          if (config.creature && config.creature.skinPattern !== 'none' && config.creature.skinPatternIntensity > 0.01) {
+            [r, g, b] = applyCreatureSkinPattern(r, g, b, x, y, z, config.creature);
+          }
 
           // 4. Natural sculpted Lips (MakeHuman UV lower strip v < 0.095 holds lip vertices!)
           const lipUvMask = v < 0.095 ? gauss(u, 0.81, 0.065) * (1 - clamp((v - 0.05) / 0.045, 0, 1)) : 0;

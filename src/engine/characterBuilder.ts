@@ -15,6 +15,11 @@ import {
   resetRigToRestPose,
   restoreRigPose,
 } from './rigSystem';
+import {
+  DEFAULT_CREATURE_PARAMS,
+  shouldSuppressBottomWardrobe,
+  shouldSuppressFootwearWardrobe,
+} from './creature/creatureConfig';
 import { getStyleModule } from './styles/registry';
 import { Hm08BodySupport } from './styles/types';
 import {
@@ -55,6 +60,8 @@ import {
   createStyledMaterial,
   updateCustomShaderMaterials,
 } from './shaderSystem';
+import { updateShellFurUniforms } from './creature/shellFurSystem';
+import { updateAnisotropicHairUniforms } from './creature/anisotropicHairShader';
 import { disposeObject3D } from './dispose';
 import {
   ClothCollisionState,
@@ -182,6 +189,7 @@ export class ModularCharacterAssembly {
     this.metrics = style.computeMetrics(initialConfig);
     this.faceLandmarks = style.computeFaceLandmarks(initialConfig, this.metrics.headRadius);
     this.lastWireframe = wireframe;
+    this.rig.creatureProfile = initialConfig.creature ?? DEFAULT_CREATURE_PARAMS;
     if (style.placeRig) style.placeRig(this.rig, this.metrics, initialConfig);
     else resetRigToRestPose(this.rig, this.metrics);
     this.rebuildAll(initialConfig, wireframe);
@@ -221,6 +229,27 @@ export class ModularCharacterAssembly {
     lightState: SceneLightState = this.lightState
   ): void {
     updateCustomShaderMaterials(this.cachedCustomShaderMaterials, shader, elapsed, lightState);
+    if (this.rig.creatureProfile?.skinPattern === 'fur') {
+      updateShellFurUniforms(
+        this.rig.root,
+        elapsed,
+        lightState?.keyDir,
+        lightState?.keyColor,
+        lightState?.rimColor
+      );
+    }
+    if (
+      this.rig.creatureProfile?.morphology === 'werewolf' ||
+      this.rig.creatureProfile?.morphology === 'minotaur'
+    ) {
+      updateAnisotropicHairUniforms(
+        this.rig.root,
+        elapsed,
+        lightState?.keyDir,
+        lightState?.keyColor,
+        lightState?.rimColor
+      );
+    }
   }
 
   public updateClothCollisionsFast(): void {
@@ -658,6 +687,7 @@ export class ModularCharacterAssembly {
     elapsed = 0,
     options?: SyncConfigOptions
   ): boolean {
+    this.rig.creatureProfile = config.creature ?? DEFAULT_CREATURE_PARAMS;
     const forceAfterInteractive = Boolean(
       options?.forceSyncAfterInteractive || this.interactiveModifiedMeshes
     );
@@ -832,7 +862,11 @@ export class ModularCharacterAssembly {
         anyRebuilt = true;
       }
       if (needBottom) {
-        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+        if (
+          baseMesh ||
+          shouldSuppressBottomWardrobe(config.creature) ||
+          (!style.rules.showWardrobe && !allowMhWardrobe)
+        ) {
           this.clearSlot('bottom');
         } else if (hm08Support) {
           buildMhPackModuleSlot(
@@ -848,7 +882,11 @@ export class ModularCharacterAssembly {
         anyRebuilt = true;
       }
       if (needFoot) {
-        if (baseMesh || (!style.rules.showWardrobe && !allowMhWardrobe)) {
+        if (
+          baseMesh ||
+          shouldSuppressFootwearWardrobe(config.creature) ||
+          (!style.rules.showWardrobe && !allowMhWardrobe)
+        ) {
           this.clearSlot('footwear');
         } else if (hm08Support) {
           buildMhPackModuleSlot(

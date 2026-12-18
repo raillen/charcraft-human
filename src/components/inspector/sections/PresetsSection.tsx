@@ -21,7 +21,7 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
   const [presetName, setPresetName] = useState('');
   const [seedInput, setSeedInput] = useState(config.seed);
   const [copiedSeed, setCopiedSeed] = useState(false);
-  const [presetFilter, setPresetFilter] = useState<'all' | 'mpfb2' | 'lowpolyres' | 'custom'>('all');
+  const [presetFilter, setPresetFilter] = useState<'all' | 'creature' | 'mpfb2' | 'lowpolyres' | 'custom'>('all');
   const copyTimerRef = useRef<number | null>(null);
   const dna = resolveCharacterDna(config.seed);
 
@@ -161,6 +161,7 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
           {(
             [
               ['all', 'Todos'],
+              ['creature', 'Criaturas'],
               ['mpfb2', 'MPFB2'],
               ['lowpolyres', 'LowPolyRes'],
               ['custom', 'Meus presets'],
@@ -171,7 +172,7 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
               type="button"
               aria-pressed={presetFilter === id}
               onClick={() => setPresetFilter(id)}
-              className={`px-2 py-1 text-[10.5px] font-medium rounded-full border transition-colors ${
+              className={`px-2 py-1 text-[10.5px] font-medium rounded border transition-colors ${
                 presetFilter === id
                   ? 'border-[#0f6858] bg-[#e6f4f0] dark:bg-teal-950/70 text-[#0f6858] dark:text-teal-300'
                   : 'border-[#E2E5EA] dark:border-[#2C323F] text-[#64748B] dark:text-[#94A3B8] hover:border-[#0f6858]'
@@ -182,9 +183,17 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
           ))}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
-          {BUILTIN_PRESETS.filter(
-            (preset) => presetFilter === 'all' || (presetFilter !== 'custom' && preset.artStyle === presetFilter)
-          ).map((preset) => {
+          {BUILTIN_PRESETS.filter((preset) => {
+            if (presetFilter === 'all') return true;
+            if (presetFilter === 'custom') return false;
+            if (presetFilter === 'creature') {
+              return (
+                preset.id.startsWith('preset_creature_') ||
+                preset.config.assetCategory === 'creature'
+              );
+            }
+            return preset.artStyle === presetFilter;
+          }).map((preset) => {
             const disabled = !isArtStyleAvailable(preset.artStyle);
             return (
               <button

@@ -16,6 +16,9 @@ import { mpfb2BoneNamesForCanonical } from './skinWeights';
 import { evaluateCatmullClarkPositions, getMpfb2SubdivisionData } from './subdivision';
 import { computeMpfb2TargetStack } from './targetMapping';
 import { Mpfb2BakedBody, Mpfb2EyeHelperFit, Mpfb2FacePoints, Mpfb2ResolvedBoneSegment } from './types';
+import { computeCreatureHm08MorphSignature, hasCustomCreatureHm08Deform, isLevel2ContinuousBody } from '../../creature/creatureConfig';
+import { applyCreatureHm08Sculpting, type CreatureSculptResult } from '../../creature/creatureFaceSculpt';
+import { syncHm08HelpersFromCompactDelta } from '../lowpolyres/sculpt';
 
 export interface Mpfb2BakeOptions {
   forceSubdivisionLevel?: 0 | 1;
@@ -31,6 +34,7 @@ export interface Mpfb2FastPositions {
   fullPositions: Float32Array;
   rigBones: Record<string, Mpfb2ResolvedBoneSegment>;
   height: number;
+  waistRim?: CreatureSculptResult;
 }
 
 const HM08_FACE_VERTEX_INDICES = {
@@ -257,6 +261,85 @@ export function evaluateMpfb2CompactAndFullPositions(
     );
   }
 
+  let waistRim: CreatureSculptResult | undefined;
+  const doCreatureSculpt =
+    hasCustomCreatureHm08Deform(config.creature) || isLevel2ContinuousBody(config.creature);
+  if (doCreatureSculpt && config.creature) {
+    const preSculptCompact = new Float32Array(compactPositions);
+    const buildInf = (canonicals: string[]): Float32Array => {
+      const out = new Float32Array(compactPositions.length / 3);
+      const names = new Set(canonicals.flatMap((c) => mpfb2BoneNamesForCanonical(preset, c)));
+      for (const [bone, pairs] of Object.entries(weights)) {
+        if (!names.has(bone)) continue;
+        for (const [gi, w] of pairs) {
+          const ci = g2c[gi];
+          if (ci >= 0 && ci < out.length) out[ci] += w;
+        }
+      }
+      return out;
+    };
+    const eyeCenter = (idxs: number[], fbX: number): [number, number, number] => {
+      if (!idxs.length) return [fbX, baseStature * 0.9, 0.08];
+      let sx = 0, sy = 0, sz = 0;
+      for (const gi of idxs) {
+        sx += full[gi * 3];
+        sy += full[gi * 3 + 1];
+        sz += full[gi * 3 + 2];
+      }
+      return [sx / idxs.length, sy / idxs.length, sz / idxs.length];
+    };
+    const tmpHipY = resolveMpfb2SingleBoneHead(rigDef, roles.thighL, full, vertexGroups)?.[1] ?? 0.51 * baseStature;
+    const tmpKneeY = resolveMpfb2SingleBoneHead(rigDef, roles.shinL, full, vertexGroups)?.[1] ?? 0.28 * baseStature;
+    const tmpAnkleY = resolveMpfb2SingleBoneHead(rigDef, roles.footL, full, vertexGroups)?.[1] ?? 0.05 * baseStature;
+    const tmpNeckY = resolveMpfb2SingleBoneHead(rigDef, roles.neck, full, vertexGroups)?.[1] ?? 0.84 * baseStature;
+
+    waistRim = applyCreatureHm08Sculpting({
+      compactPositions,
+      fullPositions: full,
+      headInfluence: buildInf(['Head']),
+      thighInfluence: buildInf(['Thigh_L', 'Thigh_R']),
+      shinInfluence: buildInf(['Shin_L', 'Shin_R']),
+      footInfluence: buildInf(['Foot_L', 'Foot_R']),
+      armInfluence: buildInf(['UpperArm_L', 'UpperArm_R', 'Forearm_L', 'Forearm_R', 'Hand_L', 'Hand_R']),
+      eyeL: eyeCenter(base.eyeHelpers.left, 0.032),
+      eyeR: eyeCenter(base.eyeHelpers.right, -0.032),
+      hipY: tmpHipY,
+      kneeY: tmpKneeY,
+      ankleY: tmpAnkleY,
+      neckY: tmpNeckY,
+      creature: config.creature,
+    });
+
+    syncHm08HelpersFromCompactDelta(
+      compactPositions,
+      preSculptCompact,
+      full,
+      base.compactToGlobal,
+      getMpfb2FullPositions(),
+      g2c
+    );
+
+    let cMinY = Infinity;
+    for (let i = 1; i < compactPositions.length; i += 3) {
+      if (compactPositions[i] < cMinY) cMinY = compactPositions[i];
+    }
+    if (Number.isFinite(cMinY) && Math.abs(cMinY) > 1e-6) {
+      for (let i = 1; i < compactPositions.length; i += 3) compactPositions[i] -= cMinY;
+      for (let i = 1; i < full.length; i += 3) full[i] -= cMinY;
+      waistRim = {
+        ...waistRim,
+        waistCutY: waistRim.waistCutY - cMinY,
+        ankleCutY: waistRim.ankleCutY !== undefined ? waistRim.ankleCutY - cMinY : undefined,
+        ankleRingL: waistRim.ankleRingL
+          ? { ...waistRim.ankleRingL, cy: waistRim.ankleRingL.cy - cMinY }
+          : undefined,
+        ankleRingR: waistRim.ankleRingR
+          ? { ...waistRim.ankleRingR, cy: waistRim.ankleRingR.cy - cMinY }
+          : undefined,
+      };
+    }
+  }
+
   let finalMinY = Infinity, finalMaxY = -Infinity;
   for (let i = 1; i < compactPositions.length; i += 3) {
     const y = compactPositions[i];
@@ -267,7 +350,7 @@ export function evaluateMpfb2CompactAndFullPositions(
   const rigBones = options?.skipRigBones
     ? {}
     : resolveMpfb2RigBones(rigDef, full, vertexGroups);
-  return { compactPositions, fullPositions: full, rigBones, height };
+  return { compactPositions, fullPositions: full, rigBones, height, waistRim };
 }
 
 /**
@@ -601,6 +684,7 @@ export function bakeMpfb2Body(
     eyeHelpers,
     facePoints,
     cranium,
+    waistRim: fast.waistRim,
   };
 }
 
@@ -649,6 +733,7 @@ export function computeMpfb2BakeCacheKey(
     effectiveSub, m.rigPreset, m.facialMorphExpressions, m.asymmetry,
     m.asymmetry > 0.02 ? config.seed : 'sym',
     mhTargetsKey,
+    computeCreatureHm08MorphSignature(config.creature),
     statureKey,
   ].join('|');
 }

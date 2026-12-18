@@ -4,7 +4,9 @@ import { clamp } from '../../../core/math';
 import { getLoadedMhPackTarget, getMhPacksAssetVersion } from '../../mhpacks/assetLoader';
 import { AgeKey, GenderKey, getBaseMesh, getFullPositions, getSkeletonJoints, getTarget, getWeights, MuscleKey, WeightKey } from './data';
 import { mhNamesFor } from './skinWeights';
-import { applyAnatomicalSculpting, BoneWeightMaps, buildBoneWeightMaps } from './sculpt';
+import { applyAnatomicalSculpting, BoneWeightMaps, buildBoneWeightMaps, syncHm08HelpersFromCompactDelta } from './sculpt';
+import { computeCreatureHm08MorphSignature, hasCustomCreatureHm08Deform, isLevel2ContinuousBody } from '../../creature/creatureConfig';
+import { applyCreatureHm08Sculpting, type CreatureSculptResult } from '../../creature/creatureFaceSculpt';
 
 export interface EyeHelperFit {
   center: [number, number, number];
@@ -91,6 +93,7 @@ export interface BakedBody {
     center: [number, number, number];
     radii: [number, number, number];
   };
+  waistRim?: CreatureSculptResult;
 }
 
 const MH_FACE_OBJ_INDICES = {
@@ -306,6 +309,85 @@ export function bakeBody(config: CharacterConfig, statureOverride?: number): Bak
     base.map,
     base.compactIndices
   );
+
+  // Apply Level 1/2 creature morphology sculpting identically to mpfb2
+  let waistRim: CreatureSculptResult | undefined;
+  const doCreatureSculpt =
+    hasCustomCreatureHm08Deform(config.creature) || isLevel2ContinuousBody(config.creature);
+  if (doCreatureSculpt && config.creature) {
+    const preCreatureCompact = new Float32Array(compactPositions);
+    const postSculptJoints = computeJoints();
+    const eyeCenterRaw = (idxs: number[], fbX: number): [number, number, number] => {
+      if (!idxs.length) return [fbX, baseStature * 0.9, 0.08];
+      let sx = 0, sy = 0, sz = 0;
+      for (const gi of idxs) {
+        sx += full[gi * 3];
+        sy += full[gi * 3 + 1];
+        sz += full[gi * 3 + 2];
+      }
+      return [sx / idxs.length, sy / idxs.length, sz / idxs.length];
+    };
+    const sumPair = (a: Float32Array, b: Float32Array): Float32Array => {
+      const out = new Float32Array(a.length);
+      for (let i = 0; i < a.length; i++) out[i] = Math.min(1, a[i] + b[i]);
+      return out;
+    };
+    const armCombined = new Float32Array(compactPositions.length / 3);
+    for (let i = 0; i < armCombined.length; i++) {
+      armCombined[i] = Math.min(
+        1,
+        weightMaps.upperArmL[i] + weightMaps.upperArmR[i] +
+        weightMaps.forearmL[i] + weightMaps.forearmR[i] +
+        weightMaps.handL[i] + weightMaps.handR[i]
+      );
+    }
+
+    waistRim = applyCreatureHm08Sculpting({
+      compactPositions,
+      fullPositions: full,
+      headInfluence: weightMaps.head,
+      thighInfluence: sumPair(weightMaps.thighL, weightMaps.thighR),
+      shinInfluence: sumPair(weightMaps.shinL, weightMaps.shinR),
+      footInfluence: sumPair(weightMaps.footL, weightMaps.footR),
+      armInfluence: armCombined,
+      eyeL: eyeCenterRaw(base.eyeHelpers.L, 0.032),
+      eyeR: eyeCenterRaw(base.eyeHelpers.R, -0.032),
+      hipY: postSculptJoints['upperleg01.L____head']?.[1] ?? 0.51 * baseStature,
+      kneeY: postSculptJoints['lowerleg01.L____head']?.[1] ?? 0.28 * baseStature,
+      ankleY: postSculptJoints['foot.L____head']?.[1] ?? 0.05 * baseStature,
+      neckY: postSculptJoints['neck01____head']?.[1] ?? 0.84 * baseStature,
+      creature: config.creature,
+    });
+
+    syncHm08HelpersFromCompactDelta(
+      compactPositions,
+      preCreatureCompact,
+      full,
+      base.compactToGlobal,
+      getFullPositions(),
+      base.map
+    );
+
+    let cMinY = Infinity;
+    for (let i = 1; i < compactPositions.length; i += 3) {
+      if (compactPositions[i] < cMinY) cMinY = compactPositions[i];
+    }
+    if (Number.isFinite(cMinY) && Math.abs(cMinY) > 1e-6) {
+      for (let i = 1; i < compactPositions.length; i += 3) compactPositions[i] -= cMinY;
+      for (let i = 1; i < full.length; i += 3) full[i] -= cMinY;
+      waistRim = {
+        ...waistRim,
+        waistCutY: waistRim.waistCutY - cMinY,
+        ankleCutY: waistRim.ankleCutY !== undefined ? waistRim.ankleCutY - cMinY : undefined,
+        ankleRingL: waistRim.ankleRingL
+          ? { ...waistRim.ankleRingL, cy: waistRim.ankleRingL.cy - cMinY }
+          : undefined,
+        ankleRingR: waistRim.ankleRingR
+          ? { ...waistRim.ankleRingR, cy: waistRim.ankleRingR.cy - cMinY }
+          : undefined,
+      };
+    }
+  }
 
   // Measure final actual stature after segment/head sculpting
   let finalMinY = Infinity, finalMaxY = -Infinity;
@@ -564,6 +646,7 @@ export function bakeBody(config: CharacterConfig, statureOverride?: number): Bak
     eyeHelpers,
     facePoints,
     cranium,
+    waistRim,
   };
 }
 
@@ -597,6 +680,7 @@ export function getBakedBody(config: CharacterConfig, statureOverride?: number):
     h.earSize, h.earTilt, h.earForward,
     e.eyeSpacing, e.eyeHeight, e.mouthWidth, e.mouthHeight, e.lipFullness,
     mhPackMorphKey,
+    computeCreatureHm08MorphSignature(config.creature),
     String(getMhPacksAssetVersion()),
     statureKey,
   ].join('|');

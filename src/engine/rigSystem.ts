@@ -3,10 +3,13 @@ import {
   AnimationCheckState,
   AnimationId,
   CharacterConfig,
+  CreatureParams,
   CustomJointOverrides,
   PoseId,
   PostureType,
 } from '../types/character';
+import { DEFAULT_CREATURE_PARAMS, isLevel2ContinuousBody } from './creature/creatureConfig';
+import { applyCreatureProceduralPose } from './creature/creatureMotion';
 import { FINGERS, FINGER_SEGMENTS, getFingerLayout } from './anatomy/fingers';
 import { PoseCollisionSettings, resolvePoseCollisions } from './anatomy/poseCollision';
 import { DEFAULT_CUSTOM_JOINTS } from '../core/catalog';
@@ -62,6 +65,14 @@ export interface HumanoidRig {
    * are driven every frame by {@link updateRigTwist} from the primary bones.
    */
   twist: RigTwistBone[];
+  /**
+   * Optional creature tail chain mounted under `hips` (kept separate from `allBones`
+   * and `skeleton.bones` so finger slices & twist bone indices stay untouched).
+   */
+  tailMount: THREE.Group;
+  tailBones: THREE.Bone[];
+  tailRestPositions: Map<THREE.Bone, THREE.Vector3>;
+  creatureProfile: CreatureParams;
 }
 
 /**
@@ -80,6 +91,7 @@ export interface RigTwistBone {
 export interface RigPoseSnapshot {
   hipsPosition: THREE.Vector3;
   rotations: THREE.Euler[];
+  tailRotations?: THREE.Euler[];
 }
 
 const DEG = Math.PI / 180;
@@ -200,6 +212,19 @@ export function createHumanoidRig(): HumanoidRig {
 
   const skeleton = new THREE.Skeleton([...allBones, ...twist.map((t) => t.bone)]);
 
+  // Separate creature tail chain parented to hips so SkeletonUtils.clone includes it cleanly
+  const tailMount = new THREE.Group();
+  tailMount.name = 'CreatureTailMount';
+  hips.add(tailMount);
+  const tailBones: THREE.Bone[] = [];
+  let tailParent: THREE.Object3D = tailMount;
+  for (let i = 0; i < 7; i++) {
+    const tb = makeBone(`Tail_0${i + 1}`);
+    tailParent.add(tb);
+    tailBones.push(tb);
+    tailParent = tb;
+  }
+
   const skeletonHelper = new THREE.SkeletonHelper(hips);
   skeletonHelper.visible = false;
   root.add(skeletonHelper);
@@ -232,6 +257,10 @@ export function createHumanoidRig(): HumanoidRig {
     skeleton,
     skeletonHelper,
     twist,
+    tailMount,
+    tailBones,
+    tailRestPositions: new Map(),
+    creatureProfile: { ...DEFAULT_CREATURE_PARAMS },
   };
   registerRollParents(rig);
   return rig;
@@ -287,16 +316,19 @@ export function captureRigPose(rig: HumanoidRig): RigPoseSnapshot {
   return {
     hipsPosition: rig.hips.position.clone(),
     rotations: rig.allBones.map((b) => b.rotation.clone()),
+    tailRotations: rig.tailBones.map((b) => b.rotation.clone()),
   };
 }
 
 export function resetRigToRestPose(rig: HumanoidRig, m: BodyMetrics): void {
   for (const b of rig.allBones) b.quaternion.copy(IDENTITY);
+  for (const b of rig.tailBones) b.quaternion.copy(IDENTITY);
   if (rig.restPositions.size === 0) {
     updateRigProportions(rig, m);
   } else {
     for (const [bone, position] of rig.restPositions) bone.position.copy(position);
   }
+  for (const [bone, position] of rig.tailRestPositions) bone.position.copy(position);
   rig.root.updateMatrixWorld(true);
   if (rig.bindInverses.size === 0) rig.skeleton.calculateInverses();
 }
@@ -305,6 +337,11 @@ export function restoreRigPose(rig: HumanoidRig, snapshot: RigPoseSnapshot): voi
   rig.hips.position.copy(snapshot.hipsPosition);
   for (let i = 0; i < rig.allBones.length; i++) {
     if (snapshot.rotations[i]) rig.allBones[i].rotation.copy(snapshot.rotations[i]);
+  }
+  if (snapshot.tailRotations) {
+    for (let i = 0; i < rig.tailBones.length; i++) {
+      if (snapshot.tailRotations[i]) rig.tailBones[i].rotation.copy(snapshot.tailRotations[i]);
+    }
   }
   rig.root.updateMatrixWorld(true);
 }
@@ -600,6 +637,9 @@ export function evaluateRigPose(
     applyAnimationRegionMask(rig, isolateRegions, extraArmOutward);
   }
 
+  const restHipsY = rig.restPositions.get(rig.hips)?.y ?? metrics.hipY;
+  applyCreatureProceduralPose(rig, rig.creatureProfile, restHipsY, animation, time, isPlaying);
+
   updateRigTwist(rig, false, useProceduralAnim ? bendyStrength : 0);
   rig.root.updateMatrixWorld(true);
 }
@@ -626,9 +666,12 @@ export function buildExportAnimationClips(
     const trackMap = new Map<string, number[]>();
     const hipsPosValues: number[] = [];
 
+    const hasCreatureTail =
+      isLevel2ContinuousBody(rig.creatureProfile) || rig.creatureProfile.tailType !== 'none';
     const trackedBones = [
       ...(metrics.voxel ? rig.allBones.slice(0, rig.allBones.length - rig.fingerAxes.length) : rig.allBones),
       ...rig.twist.map((tw) => tw.bone),
+      ...(hasCreatureTail ? rig.tailBones : []),
     ];
     for (const b of trackedBones) trackMap.set(b.name, []);
 

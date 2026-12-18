@@ -1,7 +1,27 @@
 import React, { useMemo } from 'react';
-import { DEFAULT_CHARACTER_CONFIG, SKIN_TONES } from '../../../core/catalog';
+import {
+  CREATURE_LEG_OPTIONS,
+  CREATURE_MORPHOLOGY_OPTIONS,
+  CREATURE_SKIN_PATTERN_OPTIONS,
+  CREATURE_TAIL_OPTIONS,
+  DEFAULT_CHARACTER_CONFIG,
+  SKIN_TONES,
+} from '../../../core/catalog';
+import {
+  isLevel2ContinuousBody,
+  isLevel2Mermaid,
+  isLevel2Serpent,
+} from '../../../engine/creature/creatureConfig';
 import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
-import { ArtStyleId, BodyParams, GenderPresentation, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import {
+  ArtStyleId,
+  BodyParams,
+  CreatureMorphology,
+  CreatureParams,
+  GenderPresentation,
+  MhPacksParams,
+  Mpfb2Params,
+} from '../../../types/character';
 import { ColorField, SegmentedField, SelectField, SliderField, SwitchField } from '../../InspectorControls';
 import { MhPackAssetPicker, MhPackPickerItem } from '../../controls/MhPackAssetPicker';
 import { MhPackTargetGroup } from '../../controls/MhPackTargetGroup';
@@ -11,8 +31,11 @@ interface BodySectionProps extends SliceSectionProps<BodyParams>, LockProps {
   artStyle: ArtStyleId;
   mpfb2: Mpfb2Params;
   mhpacks: MhPacksParams;
+  creature: CreatureParams;
   onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
   onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+  onPatchCreature: (patch: Partial<CreatureParams>) => void;
+  onSelectMorphology: (morphology: CreatureMorphology) => void;
   onPatchMhTarget: (targetId: string, weight: number) => void;
   onResetMhTargets: () => void;
   onGenderChange: (gender: GenderPresentation) => void;
@@ -31,9 +54,12 @@ export const BodySection: React.FC<BodySectionProps> = ({
   value,
   mpfb2,
   mhpacks,
+  creature,
   onPatch,
   onPatchMpfb2,
   onPatchMhPacks,
+  onPatchCreature,
+  onSelectMorphology,
   onPatchMhTarget,
   onResetMhTargets,
   onGenderChange,
@@ -156,6 +182,99 @@ export const BodySection: React.FC<BodySectionProps> = ({
       ]}
       onChange={(basewear) => onPatch({ basewear })}
     />
+
+    <GroupHeader title="Morfologia & Criatura (Nível 1 & 2)" />
+    <SelectField
+      label="Morfologia da criatura"
+      value={creature.morphology}
+      options={CREATURE_MORPHOLOGY_OPTIONS}
+      onChange={(morphology) => onSelectMorphology(morphology as CreatureMorphology)}
+    />
+    {!isLevel2ContinuousBody(creature) && (
+      <SelectField
+        label="Tipo de pernas"
+        value={creature.legType}
+        options={CREATURE_LEG_OPTIONS}
+        onChange={(legType) => onPatchCreature({ legType })}
+      />
+    )}
+    <SelectField
+      label="Cauda"
+      value={creature.tailType}
+      options={CREATURE_TAIL_OPTIONS}
+      onChange={(tailType) => onPatchCreature({ tailType })}
+    />
+    {(creature.tailType !== 'none' || isLevel2ContinuousBody(creature)) && (
+      <>
+        <SliderField
+          label="Comprimento da cauda"
+          value={creature.tailLength}
+          min={0.6}
+          max={1.6}
+          defaultValue={1.0}
+          onChange={(tailLength) => onPatchCreature({ tailLength })}
+        />
+        <SliderField
+          label="Espessura da cauda"
+          value={creature.tailThickness}
+          min={0.6}
+          max={1.5}
+          defaultValue={1.0}
+          onChange={(tailThickness) => onPatchCreature({ tailThickness })}
+        />
+        {isLevel2Serpent(creature) && (
+          <SliderField
+            label="Enrolamento da serpente"
+            value={creature.tailCoil}
+            min={0}
+            max={1}
+            defaultValue={0.58}
+            onChange={(tailCoil) => onPatchCreature({ tailCoil })}
+          />
+        )}
+        {isLevel2Mermaid(creature) && (
+          <SliderField
+            label="Escala das nadadeiras"
+            value={creature.finScale}
+            min={0}
+            max={1.4}
+            defaultValue={1.0}
+            onChange={(finScale) => onPatchCreature({ finScale })}
+          />
+        )}
+      </>
+    )}
+    <SelectField
+      label="Padrão de pele"
+      value={creature.skinPattern}
+      options={CREATURE_SKIN_PATTERN_OPTIONS}
+      onChange={(skinPattern) =>
+        onPatchCreature({
+          skinPattern,
+          skinPatternIntensity:
+            skinPattern !== 'none' && creature.skinPatternIntensity < 0.1
+              ? 0.55
+              : creature.skinPatternIntensity,
+        })
+      }
+    />
+    {creature.skinPattern !== 'none' && (
+      <>
+        <ColorField
+          label="Cor do padrão"
+          value={creature.skinPatternColor}
+          onChange={(skinPatternColor) => onPatchCreature({ skinPatternColor })}
+        />
+        <SliderField
+          label="Intensidade do padrão"
+          value={creature.skinPatternIntensity}
+          min={0}
+          max={1}
+          defaultValue={0.55}
+          onChange={(skinPatternIntensity) => onPatchCreature({ skinPatternIntensity })}
+        />
+      </>
+    )}
 
     {isMpfb2 && (
       <>

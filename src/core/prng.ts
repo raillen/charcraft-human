@@ -35,6 +35,7 @@ import { ARCHETYPE_LABELS, ARCHETYPE_POOL, ARCHETYPE_PROFILES, THEME_POOL } from
 import type { OutfitTheme, SilhouetteArchetype } from './archetypes';
 import { clamp, round2 } from './math';
 import { getStyleRules } from './styleRules';
+import { normalizeCreatureParams } from '../engine/creature/creatureConfig';
 
 /**
  * Version of the procedural generator. Seed reproducibility is guaranteed only
@@ -737,6 +738,10 @@ export function enforceCompatibility(config: CharacterConfig): CharacterConfig {
       }
     }
     out.mhpacks.morphTargets = cleanedTargets;
+  }
+  out.creature = normalizeCreatureParams(out.creature);
+  if (out.creature.morphology !== 'humanoid' && out.assetCategory === 'human') {
+    out.assetCategory = 'creature';
   }
   return out;
 }

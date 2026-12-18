@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { EYEBROW_OPTIONS, EYE_OPTIONS, MOUTH_OPTIONS } from '../../../core/catalog';
+import { CREATURE_PUPIL_OPTIONS, EYEBROW_OPTIONS, EYE_OPTIONS, MOUTH_OPTIONS } from '../../../core/catalog';
 import { useMhPackCatalog } from '../../../hooks/useMhPackCatalog';
-import { ArtStyleId, EyesAndExpressionParams, FaceExpression, MhPacksParams, Mpfb2Params } from '../../../types/character';
+import { ArtStyleId, CreatureParams, EyesAndExpressionParams, FaceExpression, MhPacksParams, Mpfb2Params } from '../../../types/character';
 import { ColorField, SelectField, SliderField, SwitchField, ThumbnailGridField } from '../../InspectorControls';
 import { MhPackAssetPicker } from '../../controls/MhPackAssetPicker';
 import { SliceSectionProps } from '../types';
@@ -10,8 +10,10 @@ export interface EyesSectionProps extends SliceSectionProps<EyesAndExpressionPar
   artStyle: ArtStyleId;
   mpfb2: Mpfb2Params;
   mhpacks: MhPacksParams;
+  creature: CreatureParams;
   onPatchMpfb2: (patch: Partial<Mpfb2Params>) => void;
   onPatchMhPacks: (patch: Partial<MhPacksParams>) => void;
+  onPatchCreature: (patch: Partial<CreatureParams>) => void;
   onExpressionChange: (expression: FaceExpression) => void;
 }
 
@@ -22,9 +24,11 @@ export const EyesSection: React.FC<EyesSectionProps> = ({
   value,
   mpfb2,
   mhpacks,
+  creature,
   onPatch,
   onPatchMpfb2,
   onPatchMhPacks,
+  onPatchCreature,
   onExpressionChange,
 }) => {
   const { catalog, loading } = useMhPackCatalog();
@@ -151,6 +155,12 @@ export const EyesSection: React.FC<EyesSectionProps> = ({
       onChange={(eyeStyle) => onPatch({ eyeStyle })}
     />
     <ColorField label="Cor da íris" value={value.eyeColor} onChange={(eyeColor) => onPatch({ eyeColor })} />
+    <SelectField
+      label="Formato da pupila"
+      value={creature.pupilShape}
+      options={CREATURE_PUPIL_OPTIONS}
+      onChange={(pupilShape) => onPatchCreature({ pupilShape })}
+    />
     <SliderField label="Escala dos olhos" value={value.eyeScale} min={0.65} max={1.4} defaultValue={1.05} onChange={(eyeScale) => onPatch({ eyeScale })} />
     <SliderField label="Espaçamento" value={value.eyeSpacing} min={0.75} max={1.3} defaultValue={1} onChange={(eyeSpacing) => onPatch({ eyeSpacing })} />
     <SliderField label="Altura dos olhos" value={value.eyeHeight} min={-0.15} max={0.15} defaultValue={0} onChange={(eyeHeight) => onPatch({ eyeHeight })} />
