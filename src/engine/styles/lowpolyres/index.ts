@@ -24,6 +24,7 @@ import { accumulateLowPolyGlobalWeights, buildRealSkinWeights } from './skinWeig
 import { createMakeHumanSkinTexture } from './skinTexture';
 import { DEFAULT_CREATURE_PARAMS, isLevel2ContinuousBody } from '../../creature/creatureConfig';
 import { buildCreatureEyePupil, buildCreatureHeadAttachments } from '../../creature/creatureAttachments';
+import { hasSculptedBeastSnout } from '../../creature/creatureSnout';
 import { computeLevel2WaistCutY } from '../../creature/creatureFaceSculpt';
 import {
   buildCreatureLowerBodyAndTail,
@@ -694,7 +695,7 @@ function buildHead(ctx: ModuleBuildContext): void {
   }
 
   // Sculpted 3D eyebrows seated flush on real MakeHuman supraorbital ridges
-  if (renderPlan.build3DBrows && !hasPackBrows && config.eyes.eyebrowStyle !== 'pixel') {
+  if (renderPlan.build3DBrows && !hasPackBrows && config.eyes.eyebrowStyle !== 'pixel' && !hasSculptedBeastSnout(config.creature)) {
     const browMat = ctx.makeMat({ color: config.eyes.eyebrowColor, roughness: 0.78, metalness: 0.02 }, config, wireframe);
     const browWidth = baked.eyeHelpers.L.radius * 1.95;
     const browSpecs: Array<[-1 | 1, SurfaceAnchor, number, number]> = [

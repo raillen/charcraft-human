@@ -192,6 +192,38 @@ export interface Mpfb2SkinAttributes {
   compactMaps?: Array<Map<number, number>>;
 }
 
+function buildMpfb2ReverseDistribution(
+  preset: Mpfb2RigPreset,
+  canonicalBoneNames: readonly string[]
+): Map<string, Array<[number, number]>> {
+  const dist = new Map<string, Array<[number, number]>>();
+  const byName = new Map<string, number>();
+  canonicalBoneNames.forEach((name, boneIndex) => {
+    byName.set(name, boneIndex);
+    for (const mpfbName of mpfb2BoneNamesForCanonical(preset, name)) {
+      dist.set(mpfbName, [[boneIndex, 1]]);
+    }
+  });
+
+  // In MakeHuman's default rig, `shoulder01.L/R` spans the upper deltoid cap.
+  // Keeping it 100% on the clavicle freezes a horizontal coat-hanger shelf when
+  // the arm drops from A-pose to neutral. Splitting 30% clavicle / 70% UpperArmRoll
+  // lets the deltoid cap and garment sleeve caps drape naturally with the humerus.
+  if (preset === 'default') {
+    for (const side of ['L', 'R'] as const) {
+      const clavIdx = byName.get(`Shoulder_${side}`);
+      const armIdx = byName.get(`UpperArmRoll_${side}`) ?? byName.get(`UpperArm_${side}`);
+      if (clavIdx !== undefined && armIdx !== undefined) {
+        dist.set(`shoulder01.${side}`, [
+          [clavIdx, 0.30],
+          [armIdx, 0.70],
+        ]);
+      }
+    }
+  }
+  return dist;
+}
+
 function accumulateCanonicalWeights(
   preset: Mpfb2RigPreset,
   globalToCompact: Int32Array,
@@ -199,21 +231,20 @@ function accumulateCanonicalWeights(
   weights: Mpfb2WeightsMap,
   canonicalBoneNames: readonly string[]
 ): Array<Map<number, number>> {
-  const reverse = new Map<string, number>();
-  canonicalBoneNames.forEach((name, boneIndex) => {
-    for (const mpfbName of mpfb2BoneNamesForCanonical(preset, name)) {
-      reverse.set(mpfbName, boneIndex);
-    }
-  });
+  const reverse = buildMpfb2ReverseDistribution(preset, canonicalBoneNames);
 
   const acc: Array<Map<number, number>> = Array.from({ length: compactVertexCount }, () => new Map());
   for (const [mpfbBone, pairs] of Object.entries(weights)) {
-    const boneIndex = reverse.get(mpfbBone);
-    if (boneIndex === undefined) continue;
+    const targets = reverse.get(mpfbBone);
+    if (!targets) continue;
     for (const [globalIndex, w] of pairs) {
       const compactIndex = globalToCompact[globalIndex];
       if (compactIndex < 0 || compactIndex >= compactVertexCount) continue;
-      acc[compactIndex].set(boneIndex, (acc[compactIndex].get(boneIndex) ?? 0) + w);
+      const map = acc[compactIndex];
+      for (let t = 0; t < targets.length; t++) {
+        const [boneIndex, share] = targets[t];
+        map.set(boneIndex, (map.get(boneIndex) ?? 0) + w * share);
+      }
     }
   }
   return acc;
@@ -241,23 +272,22 @@ export function accumulateCanonicalGlobalWeights(
   const cached = byKey.get(cacheKey);
   if (cached) return cached;
 
-  const reverse = new Map<string, number>();
-  canonicalBoneNames.forEach((name, boneIndex) => {
-    for (const mpfbName of mpfb2BoneNamesForCanonical(preset, name)) {
-      reverse.set(mpfbName, boneIndex);
-    }
-  });
+  const reverse = buildMpfb2ReverseDistribution(preset, canonicalBoneNames);
 
   const acc: Array<Map<number, number>> = Array.from(
     { length: totalGlobalVertices },
     () => new Map()
   );
   for (const [mpfbBone, pairs] of Object.entries(weights)) {
-    const boneIndex = reverse.get(mpfbBone);
-    if (boneIndex === undefined) continue;
+    const targets = reverse.get(mpfbBone);
+    if (!targets) continue;
     for (const [globalIndex, w] of pairs) {
       if (globalIndex < 0 || globalIndex >= totalGlobalVertices) continue;
-      acc[globalIndex].set(boneIndex, (acc[globalIndex].get(boneIndex) ?? 0) + w);
+      const map = acc[globalIndex];
+      for (let t = 0; t < targets.length; t++) {
+        const [boneIndex, share] = targets[t];
+        map.set(boneIndex, (map.get(boneIndex) ?? 0) + w * share);
+      }
     }
   }
   byKey.set(cacheKey, acc);

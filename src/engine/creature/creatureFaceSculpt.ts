@@ -143,17 +143,21 @@ export function applyCreatureHm08Sculpting(input: CreatureSculptInput): Creature
 
   const isBovineMuzzle = creature.morphology === 'minotaur';
   const isReptileMuzzle = creature.morphology === 'naga';
+  const isFullLupine = creature.morphology === 'werewolf' && snoutLength >= 0.55;
+  const isOrcBestial = creature.morphology === 'werewolf' && snoutLength < 0.55;
 
   // --- 1. Facial Snout / Muzzle / Brow / Jaw / Beast-Ear Morphs ---
   if (doFaceSculpt) {
     const browFlareStrength =
       creature.morphology === 'minotaur'
-        ? 0.016
-        : creature.morphology === 'werewolf'
-          ? 0.013
-          : creature.morphology === 'naga'
-            ? 0.010
-            : snoutLength * 0.011;
+        ? 0.025
+        : isFullLupine
+          ? 0.020
+          : isOrcBestial
+            ? 0.019
+            : creature.morphology === 'naga'
+              ? 0.011
+              : snoutLength * 0.011;
 
     for (let ci = 0; ci < vertCount; ci++) {
       const wh = headInfluence[ci];
@@ -172,67 +176,81 @@ export function applyCreatureHm08Sculpting(input: CreatureSculptInput): Creature
 
       // Muzzle & Snout envelope (nose tip, bridge, upper lip, mouth, chin)
       if (snoutLength > 0.01 || Math.abs(snoutWidth - 1) > 0.01) {
-        const dyMuzzle = (y - muzzleCy) / 0.044;
-        const dxMuzzle = x / (isBovineMuzzle ? 0.054 : 0.046);
+        const dyMuzzle = (y - muzzleCy) / (isBovineMuzzle ? 0.050 : 0.046);
+        const dxMuzzle = x / (isBovineMuzzle ? 0.058 : 0.048);
         const r2 = dxMuzzle * dxMuzzle + dyMuzzle * dyMuzzle;
-        const frontMask = smoothstep(noseBridge[2] - 0.032, muzzleCz - 0.004, z);
-        const radialMask = Math.exp(-r2 * (isReptileMuzzle ? 1.15 : 0.92));
+        const frontMask = smoothstep(noseBridge[2] - 0.035, muzzleCz - 0.004, z);
+        const radialMask = Math.exp(-r2 * (isReptileMuzzle ? 1.15 : 0.85));
         const belowBrows = smoothstep(browY + 0.008, noseBridge[1] - 0.005, y);
         const wMuzzle = wh * eyeGuard * frontMask * radialMask * belowBrows;
 
         if (wMuzzle > 0.004) {
-          // Forward protrusion tapers smoothly unless flat bovine muzzle pad
           const tipWeight = isBovineMuzzle
-            ? 0.85 + 0.25 * smoothstep(mouthCenter[1] - 0.015, noseTip[1], y)
-            : 0.72 + 0.38 * Math.exp(-Math.pow((y - noseTip[1]) / 0.025, 2));
-          const pushZ = snoutLength * 0.068 * tipWeight * wMuzzle;
+            ? 0.88 + 0.24 * smoothstep(mouthCenter[1] - 0.015, noseTip[1], y)
+            : 0.76 + 0.36 * Math.exp(-Math.pow((y - noseTip[1]) / 0.025, 2));
+          const pushScale = isBovineMuzzle ? 0.022 : isFullLupine ? 0.026 : isOrcBestial ? 0.036 : 0.068;
+          const pushZ = snoutLength * pushScale * tipWeight * wMuzzle;
           z += pushZ;
 
-          // Subtle nostril bridge tilt downward for snout coherence
           if (!isReptileMuzzle) {
-            y -= snoutLength * 0.009 * wMuzzle * smoothstep(chinTip[1], noseTip[1], y);
+            y -= snoutLength * 0.010 * wMuzzle * smoothstep(chinTip[1], noseTip[1], y);
           } else {
-            // Serpent jaw narrows slightly forward
             x *= 1 - snoutLength * 0.14 * wMuzzle;
           }
 
-          // Snout width expansion/narrowing
-          const wBias = (snoutWidth - 1) * 0.65 * wMuzzle;
+          const wBias = (snoutWidth - 1) * 0.68 * wMuzzle;
           x += x * wBias;
         }
       }
 
-      // Supraorbital beast brow ridge & angry predator arch
+      // Beast sloping forehead / receding cranial vault for Minotaur & Werewolf
+      if ((isBovineMuzzle || isFullLupine) && y > browY + 0.006 && z > browZ - 0.05) {
+        const fhUp = smoothstep(browY + 0.006, browY + 0.068, y);
+        const fhFront = smoothstep(browZ - 0.045, browZ + 0.01, z);
+        const fhW = wh * fhUp * fhFront;
+        if (fhW > 0.005) {
+          // Recede the human-looking rounded upper forehead back & slightly down for animal skull slope
+          z -= (isBovineMuzzle ? 0.022 : 0.020) * fhW;
+          y -= (isBovineMuzzle ? 0.012 : 0.010) * fhW;
+          if (isBovineMuzzle) {
+            // Broaden bull cranium sides into the horn base
+            x *= 1 + 0.09 * fhW;
+          }
+        }
+      }
+
+      // Supraorbital beast brow ridge & fierce predator cantilever
       if (browFlareStrength > 0.002) {
-        const browDx = Math.abs(x) / 0.055;
-        const browDy = (y - browY) / 0.018;
+        const browDx = Math.abs(x) / 0.058;
+        const browDy = (y - browY) / 0.019;
         const browMask =
           wh *
-          smoothstep(0.014, 0.026, dEyeMin) *
-          smoothstep(browZ - 0.025, browZ - 0.002, z) *
-          Math.exp(-(browDx * browDx * 0.75 + browDy * browDy * 1.4));
+          smoothstep(0.013, 0.025, dEyeMin) *
+          smoothstep(browZ - 0.028, browZ - 0.002, z) *
+          Math.exp(-(browDx * browDx * 0.72 + browDy * browDy * 1.35));
         if (browMask > 0.01) {
           z += browFlareStrength * browMask;
-          // Inner brow dips slightly for fierce expression while outer arch lifts
-          y += browFlareStrength * browMask * (Math.abs(x) < 0.016 ? -0.35 : 0.28);
+          // Inner brow dips deeply for fierce predator scowl while outer ridge flares
+          y += browFlareStrength * browMask * (Math.abs(x) < 0.018 ? -0.44 : 0.22);
         }
       }
 
-      // Heavy jaw/tusk bolster when fangSize > 0.05
-      if (fangSize > 0.05 && jawWidthBias > 0.01) {
-        const jawDy = (y - (mouthCenter[1] - 0.008)) / 0.028;
-        const jawDx = (Math.abs(x) - 0.024) / 0.022;
+      // Heavy jaw/cheekbone/tusk bolster for beasts & orcs
+      if ((fangSize > 0.05 || isBovineMuzzle || isFullLupine || isOrcBestial) && jawWidthBias > 0.01) {
+        const jawDy = (y - (mouthCenter[1] - 0.010)) / 0.032;
+        const jawDx = (Math.abs(x) - 0.028) / 0.028;
         const jawMask =
           wh *
-          smoothstep(muzzleCz - 0.045, muzzleCz - 0.005, z) *
-          Math.exp(-(jawDx * jawDx + jawDy * jawDy));
+          smoothstep(muzzleCz - 0.065, muzzleCz - 0.005, z) *
+          Math.exp(-(jawDx * jawDx * 0.75 + jawDy * jawDy));
         if (jawMask > 0.01) {
-          x += Math.sign(x || 1) * fangSize * 0.007 * jawMask;
-          z += fangSize * 0.009 * jawMask;
+          const widen = (isBovineMuzzle ? 0.016 : isOrcBestial ? 0.015 : 0.010) + fangSize * 0.008;
+          x += Math.sign(x || 1) * widen * jawMask;
+          z += (isOrcBestial ? 0.014 : 0.009) * Math.max(0.4, fangSize) * jawMask;
         }
       }
 
-      // Pointed Elven / Sylvan ears OR slight tuck behind 3D beast ears
+      // Pointed Elven / Sylvan ears OR full human ear collapse behind 3D beast/fin ears
       if (beastEars === 'pointed_elf') {
         const side = x >= 0 ? 1 : -1;
         const earRefX = side > 0 ? earL[0] : earR[0];
@@ -245,14 +263,16 @@ export function applyCreatureHm08Sculpting(input: CreatureSculptInput): Creature
           z -= 0.018 * wEar;
         }
       } else if (beastEars !== 'human') {
-        // Tuck human helix slightly inside skull edge so 3D beast ears seat cleanly
+        // Fully collapse human ear auricle into skull contour so ZERO human ear shows in front of wolf/bull/faun/fin ears
         const side = x >= 0 ? 1 : -1;
         const earRefX = side > 0 ? earL[0] : earR[0];
         const earRefZ = side > 0 ? earL[2] : earR[2];
-        const dEar = Math.hypot(x - earRefX, y - earCy, z - earRefZ);
-        if (dEar < 0.028 && Math.abs(x) > earSpanX * 0.85) {
-          const wEar = wh * smoothstep(0.028, 0.005, dEar);
-          x -= side * 0.010 * wEar;
+        const dEar = Math.hypot(x - earRefX, (y - earCy) * 0.82, z - earRefZ);
+        if (dEar < 0.040 && Math.abs(x) > earSpanX * 0.74) {
+          const wEar = wh * smoothstep(0.040, 0.008, dEar);
+          const targetEarX = side * earSpanX * 0.79;
+          x += (targetEarX - x) * clamp(wEar * 0.92, 0, 0.92);
+          z -= 0.007 * wEar;
         }
       }
 

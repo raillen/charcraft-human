@@ -27,9 +27,14 @@ const BIPOLAR_TARGET_RULES: readonly BipolarTargetRule[] = [
   {
     read: (c) => c.body.shoulderWidth,
     neutral: 1.0,
-    scale: 2.2,
+    scale: 1.55,
+    maxWeight: 0.92,
     negativeTargets: ['torso/measure-shoulder-dist-decr.target.gz', 'torso/torso-scale-horiz-decr.target.gz'],
-    positiveTargets: ['torso/measure-shoulder-dist-incr.target.gz', 'torso/torso-scale-horiz-incr.target.gz'],
+    positiveTargets: [
+      'torso/measure-shoulder-dist-incr.target.gz',
+      'arms/l-upperarm-shoulder-muscle-incr.target.gz',
+      'arms/r-upperarm-shoulder-muscle-incr.target.gz',
+    ],
   },
   {
     read: (c) => c.body.shoulderSlope,
@@ -538,12 +543,18 @@ export function computeMpfb2TargetStack(
     1
   );
   if (defStrength > 0.15) {
-    const gain = (defStrength - 0.15) * 0.65;
+    const gain = (defStrength - 0.15) * 0.68;
     accumulate(weights, 'torso/torso-muscle-pectoral-incr.target.gz', gain);
     accumulate(weights, 'torso/torso-muscle-dorsi-incr.target.gz', gain);
     accumulate(weights, 'stomach/stomach-tone-incr.target.gz', gain * 0.8);
-    accumulate(weights, 'arms/l-upperarm-shoulder-muscle-incr.target.gz', gain * 0.7);
-    accumulate(weights, 'arms/r-upperarm-shoulder-muscle-incr.target.gz', gain * 0.7);
+    accumulate(weights, 'arms/l-upperarm-shoulder-muscle-incr.target.gz', gain * 0.78);
+    accumulate(weights, 'arms/r-upperarm-shoulder-muscle-incr.target.gz', gain * 0.78);
+    accumulate(weights, 'arms/l-upperarm-muscle-incr.target.gz', gain * 0.65);
+    accumulate(weights, 'arms/r-upperarm-muscle-incr.target.gz', gain * 0.65);
+    accumulate(weights, 'arms/l-lowerarm-muscle-incr.target.gz', gain * 0.45);
+    accumulate(weights, 'arms/r-lowerarm-muscle-incr.target.gz', gain * 0.45);
+    accumulate(weights, 'neck/neck-back-scale-depth-incr.target.gz', gain * 0.42);
+    accumulate(weights, 'neck/neck-scale-horiz-incr.target.gz', gain * 0.28);
   }
 
   // Torso shape preset
@@ -592,6 +603,21 @@ export function computeMpfb2TargetStack(
     if (p2 !== p1) accumulate(weights, p2, asym * 0.25);
   }
 
+  // Clamp stacked shoulder/torso horizontal morphs so broad + athletic/muscular never produce flat coat-hanger shelves
+  const SHOULDER_STACK_CAPS: Record<string, number> = {
+    'torso/measure-shoulder-dist-incr.target.gz': 1.05,
+    'torso/torso-scale-horiz-incr.target.gz': 0.88,
+    'torso/torso-vshape-incr.target.gz': 1.05,
+    'arms/l-upperarm-shoulder-muscle-incr.target.gz': 1.15,
+    'arms/r-upperarm-shoulder-muscle-incr.target.gz': 1.15,
+  };
+  for (const [path, cap] of Object.entries(SHOULDER_STACK_CAPS)) {
+    const cur = weights.get(path);
+    if (cur !== undefined && cur > cap) {
+      weights.set(path, cap);
+    }
+  }
+
   const out: TargetWeightEntry[] = [];
   for (const [path, weight] of weights.entries()) {
     if (weight > TARGET_CUTOFF) out.push({ path, weight });
@@ -623,5 +649,11 @@ export function collectCommonInteractiveTargets(): string[] {
   paths.add('stomach/stomach-tone-incr.target.gz');
   paths.add('arms/l-upperarm-shoulder-muscle-incr.target.gz');
   paths.add('arms/r-upperarm-shoulder-muscle-incr.target.gz');
+  paths.add('arms/l-upperarm-muscle-incr.target.gz');
+  paths.add('arms/r-upperarm-muscle-incr.target.gz');
+  paths.add('arms/l-lowerarm-muscle-incr.target.gz');
+  paths.add('arms/r-lowerarm-muscle-incr.target.gz');
+  paths.add('neck/neck-back-scale-depth-incr.target.gz');
+  paths.add('neck/neck-scale-horiz-incr.target.gz');
   return [...paths];
 }

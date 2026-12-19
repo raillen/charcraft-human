@@ -4,6 +4,7 @@ import { clamp } from '../../../core/math';
 import { getOrCreateTexture } from '../../textures/textureCache';
 import { computeCreatureTextureSignature } from '../../creature/creatureConfig';
 import { applyCreatureSkinPattern } from '../../creature/creatureSkinOverlay';
+import { hasSculptedBeastSnout } from '../../creature/creatureSnout';
 import { getBaseMesh } from './data';
 import type { BakedBody } from './morph';
 
@@ -153,10 +154,12 @@ export function createMakeHumanSkinTexture(
     1
   );
 
+  const isSculptedBeast = hasSculptedBeastSnout(config.creature);
   const key = [
     'mhskin',
     body.skinColor,
     body.gender,
+    isSculptedBeast ? 'sb1' : 'sb0',
     defStrength.toFixed(2),
     face.freckles.toFixed(2),
     face.freckleDensity.toFixed(2),
@@ -261,7 +264,7 @@ export function createMakeHumanSkinTexture(
           }
 
           // 4. Natural sculpted Lips (MakeHuman UV lower strip v < 0.095 holds lip vertices!)
-          const lipUvMask = v < 0.095 ? gauss(u, 0.81, 0.065) * (1 - clamp((v - 0.05) / 0.045, 0, 1)) : 0;
+          const lipUvMask = !isSculptedBeast && v < 0.095 ? gauss(u, 0.81, 0.065) * (1 - clamp((v - 0.05) / 0.045, 0, 1)) : 0;
           if (lipUvMask > 0.04) {
             const lipStrength = face.makeup === 'lipstick'
               ? clamp(0.35 + makeupInt * 0.55, 0.35, 0.9)

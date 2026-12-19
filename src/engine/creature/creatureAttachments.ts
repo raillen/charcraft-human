@@ -6,6 +6,7 @@ import { shiftHex } from '../colorUtils';
 import { getKeratinHornTextures } from './proceduralTextures';
 import { buildBeastManeAndRuffGroup } from './anisotropicHairShader';
 import { parseHexColorRgb } from './creatureSkinOverlay';
+import { buildSculptedBeastSnout, hasSculptedBeastSnout } from './creatureSnout';
 import { clamp } from '../../core/math';
 
 export interface CreatureHeadAttachmentInput {
@@ -676,27 +677,31 @@ export function buildCreatureHeadAttachments({
         earMesh.receiveShadow = true;
         earPivot.add(earMesh);
       } else {
-        // Webbed aquatic ear fins (`fin` - Triton / Naga)
+        // Sculpted curved multi-ray scalloped webbed aquatic ear-fin (Naga / Mermaid)
         const finSkinMat = ctx.makeMat(
-          { color: config.body.skinColor, roughness: config.materials.skinRoughness, metalness: 0.02, isSkin: true },
+          { color: config.body.skinColor, roughness: config.materials.skinRoughness, metalness: 0.04, isSkin: true },
           config,
           wireframe
         );
-        earPivot.position.set(earAnchor.x * 0.95, earAnchor.y + 0.008, earAnchor.z - 0.006);
-        earPivot.rotation.set(0.05, -side * 0.42, -side * 0.18);
+        earPivot.position.set(earAnchor.x * 0.86, earAnchor.y + 0.006, earAnchor.z - 0.006);
+        earPivot.rotation.set(0.04, -side * 0.34, -side * 0.14);
 
-        for (let ray = 0; ray < 4; ray++) {
-          const u = ray / 3;
-          const len = 0.058 + (1 - Math.abs(u - 0.45)) * 0.042;
-          const pitch = (u - 0.45) * 0.78;
+        const rayCount = 5;
+        const rayCurves: THREE.Vector3[][] = [];
+        for (let ray = 0; ray < rayCount; ray++) {
+          const u = ray / (rayCount - 1);
+          const len = 0.052 + Math.sin(u * Math.PI * 0.88 + 0.18) * 0.046;
+          const pitch = (u - 0.42) * 1.12;
+          const flareOut = 0.018 + (1 - Math.abs(u - 0.5) * 1.4) * 0.018;
+          const p0 = new THREE.Vector3(-side * 0.006, (u - 0.5) * 0.018, 0.004);
+          const p1 = new THREE.Vector3(side * flareOut * 0.65, Math.sin(pitch) * len * 0.48, -len * 0.46);
+          const p2 = new THREE.Vector3(side * flareOut, Math.sin(pitch) * len * 0.96, -len);
+          rayCurves.push([p0, p1, p2]);
+
           const rayGeo = buildSweptHornGeometry(
-            [
-              new THREE.Vector3(0, 0, 0),
-              new THREE.Vector3(side * len * 0.35, Math.sin(pitch) * len * 0.5, -len * 0.45),
-              new THREE.Vector3(side * len * 0.42, Math.sin(pitch) * len * 0.95, -len),
-            ],
-            (t) => 0.0055 * (1 - t * 0.78),
-            8,
+            [p0, p1, p2],
+            (t) => 0.0042 * (1 - t * 0.78),
+            7,
             6,
             0,
             0,
@@ -707,12 +712,68 @@ export function buildCreatureHeadAttachments({
           earPivot.add(rayMesh);
         }
 
-        const webGeo = new THREE.PlaneGeometry(0.068, 0.088, 3, 4);
-        webGeo.rotateY(side * Math.PI * 0.5);
-        webGeo.translate(side * 0.022, 0.008, -0.042);
-        const doubleMat = finMembraneMat.clone();
-        doubleMat.side = THREE.DoubleSide;
-        const webMesh = new THREE.Mesh(webGeo, doubleMat);
+        // Build scalloped translucent curved membrane spanning between adjacent fin rays
+        const webPositions: number[] = [];
+        const webColors: number[] = [];
+        const webIndices: number[] = [];
+        const [sr, sg, sb] = parseHexColorRgb(config.body.skinColor);
+        const [pr, pg, pb] = parseHexColorRgb(c.skinPatternColor);
+        const rootC = new THREE.Color(sr / 255, sg / 255, sb / 255);
+        const tipC = new THREE.Color(pr / 255, pg / 255, pb / 255).lerp(new THREE.Color('#80F4FF'), c.morphology === 'mermaid' ? 0.35 : 0.12);
+        const tmpC = new THREE.Color();
+
+        const lenSegs = 6;
+        const subSegs = 3;
+        for (let r = 0; r < rayCount - 1; r++) {
+          const cA = new THREE.CatmullRomCurve3(rayCurves[r]);
+          const cB = new THREE.CatmullRomCurve3(rayCurves[r + 1]);
+          const baseV = webPositions.length / 3;
+          for (let iv = 0; iv <= lenSegs; iv++) {
+            const v = iv / lenSegs;
+            const ptA = cA.getPoint(v);
+            const ptB = cB.getPoint(v);
+            for (let iu = 0; iu <= subSegs; iu++) {
+              const u = iu / subSegs;
+              // Concave scalloped web edge between ray tips
+              const scallop = Math.sin(u * Math.PI) * 0.16 * v * v;
+              const vEff = clamp(v - scallop, 0, 1);
+              const sA = cA.getPoint(vEff);
+              const sB = cB.getPoint(vEff);
+              const px = sA.x * (1 - u) + sB.x * u + side * Math.sin(u * Math.PI) * 0.003 * v;
+              const py = sA.y * (1 - u) + sB.y * u;
+              const pz = sA.z * (1 - u) + sB.z * u;
+              webPositions.push(px, py, pz);
+              tmpC.copy(rootC).lerp(tipC, Math.pow(v, 0.72));
+              webColors.push(tmpC.r, tmpC.g, tmpC.b);
+            }
+          }
+          const stride = subSegs + 1;
+          for (let iv = 0; iv < lenSegs; iv++) {
+            for (let iu = 0; iu < subSegs; iu++) {
+              const a = baseV + iv * stride + iu;
+              const b = a + 1;
+              const cIdx = baseV + (iv + 1) * stride + iu;
+              const d = cIdx + 1;
+              webIndices.push(a, cIdx, b, b, cIdx, d);
+            }
+          }
+        }
+
+        const webGeo = new THREE.BufferGeometry();
+        webGeo.setAttribute('position', new THREE.Float32BufferAttribute(webPositions, 3));
+        webGeo.setAttribute('color', new THREE.Float32BufferAttribute(webColors, 3));
+        webGeo.setIndex(webIndices);
+        webGeo.computeVertexNormals();
+        const webMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.24,
+          metalness: c.morphology === 'mermaid' ? 0.14 : 0.06,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.84,
+          wireframe,
+        });
+        const webMesh = new THREE.Mesh(webGeo, webMat);
         webMesh.userData.noOutline = true;
         earPivot.add(webMesh);
       }
@@ -723,8 +784,14 @@ export function buildCreatureHeadAttachments({
     group.add(earGroup);
   }
 
-  // --- 3. Fangs & Tusks Seated Directly Inside Post-Sculpt Gumline (ZERO Floating Gap!) ---
-  if (c.fangSize > 0.05) {
+  // --- 2b. Sculpted 3D Anatomical Beast Muzzle / Snout (Minotaur & Full Werewolf) ---
+  const sculptedSnout = buildSculptedBeastSnout(config, lm, headRx * 2);
+  if (sculptedSnout) {
+    group.add(sculptedSnout);
+  }
+
+  // --- 3. Fangs & Tusks Seated Directly Inside Post-Sculpt Gumline (for Naga / Orc / non-3D-muzzle beasts) ---
+  if (c.fangSize > 0.05 && !hasSculptedBeastSnout(c)) {
     const fScale = THREE.MathUtils.clamp(c.fangSize, 0.1, 1.5);
     const tuskMat = ctx.makeMat(
       { color: '#F0E8D4', roughness: 0.24, metalness: 0.04 },
@@ -738,7 +805,6 @@ export function buildCreatureHeadAttachments({
 
     for (const side of [-1, 1] as const) {
       const corner = side > 0 ? lm.leftMouthCorner.position : lm.rightMouthCorner.position;
-      // Blend toward actual post-sculpt lip surface (DO NOT add snoutPushZ again — it's ALREADY in `corner` & `mc`!)
       const lipX = corner.x * 0.72 + mc.x * 0.28;
       const lipY = corner.y * 0.65 + mc.y * 0.35;
       const lipZ = corner.z * 0.68 + mc.z * 0.32;
@@ -746,17 +812,16 @@ export function buildCreatureHeadAttachments({
       if (isUpwardTusk) {
         const isBull = c.morphology === 'minotaur';
         const tuskX = isBull ? corner.x * 0.78 + mc.x * 0.22 : lipX;
-        // Root tucked firmly inside oral lower gumline while bold tusks curl cleanly past lips!
         const root = new THREE.Vector3(tuskX, lipY - 0.004, lipZ - (isBull ? 0.0018 : 0.0048));
-        const len = (isBull ? 0.038 : 0.036) * fScale;
+        const len = (isBull ? 0.036 : 0.032) * fScale;
         const geo = buildSweptHornGeometry(
           [
             root,
-            root.clone().add(new THREE.Vector3(side * len * 0.14, len * 0.18, len * 0.52)),
-            root.clone().add(new THREE.Vector3(side * len * 0.20, len * 0.66, len * 0.66)),
-            root.clone().add(new THREE.Vector3(side * len * 0.16, len * 1.14, len * 0.50)),
+            root.clone().add(new THREE.Vector3(side * len * 0.14, len * 0.18, len * 0.50)),
+            root.clone().add(new THREE.Vector3(side * len * 0.20, len * 0.66, len * 0.62)),
+            root.clone().add(new THREE.Vector3(side * len * 0.16, len * 1.12, len * 0.46)),
           ],
-          (t) => (isBull ? 0.0072 : 0.0066) * fScale * Math.pow(1 - t * 0.88, 0.78),
+          (t) => (isBull ? 0.0072 : 0.0064) * fScale * Math.pow(1 - t * 0.88, 0.78),
           10,
           8,
           0.02,
@@ -767,7 +832,6 @@ export function buildCreatureHeadAttachments({
         tusk.userData.noOutline = true;
         fangGroup.add(tusk);
       } else {
-        // Viper / predatory upper canine fangs rooted deep inside upper gumline (-0.010m back in Z)
         const fangX = corner.x * 0.50 + mc.x * 0.50;
         const fangY = corner.y * 0.45 + mc.y * 0.55;
         const fangZ = corner.z * 0.48 + mc.z * 0.52;
@@ -796,10 +860,11 @@ export function buildCreatureHeadAttachments({
     group.add(fangGroup);
   }
 
-  // --- 4. Anisotropic Swept-Back Mane / Neck Ruff Cards (`AEspinosaDev/Three-Hair` inspired) ---
-  if (!wireframe) {
-    const maneBase = shiftHex(c.skinPatternColor, c.morphology === 'werewolf' ? -0.05 : -0.03);
-    const maneTip = shiftHex(config.body.skinColor, c.morphology === 'werewolf' ? -0.06 : -0.02);
+  // --- 4. Anisotropic Swept-Back Mane / Neck Ruff Cards (only when not wearing conflicting mhpacks hair!) ---
+  const hasMhHair = Boolean(config.mhpacks.enabled && config.mhpacks.hairId && config.mhpacks.hairId !== 'none');
+  if (!wireframe && !hasMhHair && (c.morphology === 'minotaur' || (c.morphology === 'werewolf' && c.snoutLength >= 0.55))) {
+    const maneBase = shiftHex(c.skinPatternColor, c.morphology === 'werewolf' ? -0.02 : -0.01);
+    const maneTip = shiftHex(config.body.skinColor, c.morphology === 'werewolf' ? -0.02 : 0.01);
     const maneGroup = buildBeastManeAndRuffGroup(c, lm, { center: cranCenter, radii: cranRadii }, maneBase, maneTip);
     if (maneGroup) {
       group.add(maneGroup);

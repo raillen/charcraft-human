@@ -94,15 +94,15 @@ export function createAnisotropicHairCardMaterial(
         float s1 = kajiyaSpec(T1, H, specPow1) * 0.22;
         float s2 = kajiyaSpec(T2, H, specPow2) * 0.14;
 
-        float wrapDiff = clamp((dot(N, L) + 0.56) / 1.56, 0.0, 1.0);
+        float wrapDiff = clamp((dot(N, L) + 0.62) / 1.62, 0.0, 1.0);
         float hemi = 0.5 + 0.5 * N.y;
-        float ao = mix(0.58, 1.02, smoothstep(0.0, 0.45, rootToTip));
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.26;
+        float ao = mix(0.68, 1.04, smoothstep(0.0, 0.42, rootToTip));
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8) * 0.30;
 
-        vec3 col = albedo * ao * (mix(0.20, 0.30, hemi) + 0.56 * wrapDiff * uLightColor)
-                 + uLightColor * s1 * 0.38
-                 + mix(uTipColor, uLightColor, 0.25) * s2 * 0.58
-                 + mix(albedo, uRimColor, 0.25) * rim * 0.26;
+        vec3 col = albedo * ao * (mix(0.32, 0.46, hemi) + 0.72 * wrapDiff * uLightColor)
+                 + uLightColor * s1 * 0.42
+                 + mix(uTipColor, uLightColor, 0.32) * s2 * 0.62
+                 + mix(albedo, uRimColor, 0.30) * rim * 0.34;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -142,17 +142,17 @@ function buildArchedHairCard(
     const curvePos = root
       .clone()
       .addScaledVector(fwd, length * v)
-      .addScaledVector(outNormal, Math.sin(v * Math.PI * 0.75) * length * 0.06)
+      .addScaledVector(outNormal, Math.sin(v * Math.PI * 0.75) * length * 0.05)
       .add(new THREE.Vector3(0, -archDrop * v * v, 0));
 
     const tan = fwd
       .clone()
       .multiplyScalar(length)
-      .addScaledVector(outNormal, Math.cos(v * Math.PI * 0.85) * length * 0.12)
+      .addScaledVector(outNormal, Math.cos(v * Math.PI * 0.85) * length * 0.10)
       .add(new THREE.Vector3(0, -2 * archDrop * v, 0))
       .normalize();
 
-    const halfW = width * 0.5 * (1.0 - v * 0.32);
+    const halfW = width * 0.5 * (1.0 - v * 0.48);
     for (let j = 0; j <= 1; j++) {
       const u = j;
       const sideOffset = (u - 0.5) * 2 * halfW;
@@ -231,9 +231,9 @@ function mergeCardGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry
 }
 
 /**
- * Builds sculpted sweeping beast mane / neck ruff / mutton-chop cards anchored cleanly
- * behind the skull crown & jawline so they frame Werewolf & Minotaur silhouettes
- * dramatically without ever hanging across the eyes or muzzle!
+ * Builds sculpted volumetric beast mane / neck ruff / cheek hackle cards anchored tightly
+ * to the skull crown, occipital ridge, jawline, and neck yoke so Werewolf & Minotaur
+ * have lush fur silhouettes with zero floating cardboard strips.
  */
 export function buildBeastManeAndRuffGroup(
   creature: CreatureParams,
@@ -253,28 +253,34 @@ export function buildBeastManeAndRuffGroup(
   const [rx, ry, rz] = cranium.radii;
 
   if (creature.morphology === 'werewolf') {
-    // Sleek swept-back wolf dorsal crest hugging the skull contour
-    const crownCount = 13;
-    for (let i = 0; i < crownCount; i++) {
-      const u = i / (crownCount - 1);
-      const lat = (u - 0.5) * 2.0; // -1..1
-      const angle = lat * 0.85;
-      const root = new THREE.Vector3(
-        cx + Math.sin(angle) * rx * 0.56,
-        cy + ry * (0.86 - Math.abs(lat) * 0.26),
-        cz + Math.cos(angle) * rz * 0.18 - 0.020
-      );
-      const dir = new THREE.Vector3(Math.sin(angle) * 0.18, -0.08 - Math.abs(lat) * 0.22, -1.0).normalize();
-      const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-      if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
-      const len = 0.092 + (1 - Math.abs(lat)) * 0.042;
-      geos.push(buildArchedHairCard(root, dir, right, len, 0.044, 0.072, 5));
+    // 2 staggered crown/brow-to-occiput fur hackle rows hugging the sloping wolf skull
+    const crownRows = [
+      { zOff: 0.24, yMul: 0.78, len: 0.088, w: 0.052, drop: 0.052, count: 13 },
+      { zOff: -0.02, yMul: 0.88, len: 0.112, w: 0.058, drop: 0.078, count: 15 },
+    ];
+    for (const row of crownRows) {
+      for (let i = 0; i < row.count; i++) {
+        const u = i / (row.count - 1);
+        const lat = (u - 0.5) * 2.0;
+        const angle = lat * 0.92;
+        const root = new THREE.Vector3(
+          cx + Math.sin(angle) * rx * 0.64,
+          cy + ry * (row.yMul - Math.abs(lat) * 0.24),
+          cz + Math.cos(angle) * rz * row.zOff - 0.014
+        );
+        const dir = new THREE.Vector3(Math.sin(angle) * 0.24, -0.18 - Math.abs(lat) * 0.26, -0.96).normalize();
+        const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+        if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+        const len = row.len + (1 - Math.abs(lat)) * 0.026;
+        geos.push(buildArchedHairCard(root, dir, right, len, row.w, row.drop, 5));
+      }
     }
 
-    // Lush draped nape & upper-back wolf cape (curves tightly down neck!)
+    // Lush compact wolf nape & shoulder-yoke hackles hugging the occiput & neck cleanly
     const napeLayers = [
-      { yOff: 0.42, rMul: 0.88, len: 0.135, w: 0.056, count: 13, drop: 0.115 },
-      { yOff: 0.06, rMul: 0.94, len: 0.165, w: 0.062, count: 15, drop: 0.145 },
+      { yOff: 0.44, rMul: 0.80, len: 0.082, w: 0.056, count: 15, drop: 0.058 },
+      { yOff: 0.16, rMul: 0.85, len: 0.098, w: 0.062, count: 17, drop: 0.074 },
+      { yOff: -0.14, rMul: 0.89, len: 0.104, w: 0.064, count: 17, drop: 0.078 },
     ];
     for (const layer of napeLayers) {
       for (let i = 0; i < layer.count; i++) {
@@ -282,64 +288,75 @@ export function buildBeastManeAndRuffGroup(
         const ang = Math.PI * 0.68 + u * Math.PI * 1.64 - Math.PI * 0.5;
         const sx = Math.sin(ang);
         const sz = Math.cos(ang);
-        if (sz > 0.18) continue;
+        if (sz > 0.12) continue;
         const root = new THREE.Vector3(
           cx + sx * rx * layer.rMul,
           cy + ry * layer.yOff,
-          cz + sz * rz * 0.82 - 0.015
+          cz + sz * rz * 0.82 - 0.010
         );
-        const dir = new THREE.Vector3(sx * 0.34, -0.68, sz * 0.66).normalize();
+        const dir = new THREE.Vector3(sx * 0.18, -0.82, sz * 0.54).normalize();
         const right = new THREE.Vector3(sz, 0, -sx).normalize();
         geos.push(buildArchedHairCard(root, dir, right, layer.len, layer.w, layer.drop, 5));
       }
     }
 
-    // Tight swept-back cheek ruff framing the wolf jawline gracefully (zero spiky/stringy side flare!)
+    // Swept-back cheek fur tufts framing the lupine jaw cleanly
     for (const side of [-1, 1] as const) {
       const jaw = side > 0 ? lm.jawLeft.position : lm.jawRight.position;
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < 5; k++) {
         const root = new THREE.Vector3(
-          jaw.x * (0.76 + k * 0.02),
-          jaw.y + 0.014 + k * 0.018,
-          jaw.z - 0.022 - k * 0.008
+          jaw.x * (0.78 + k * 0.025),
+          jaw.y + 0.008 + k * 0.016,
+          jaw.z - 0.018 - k * 0.009
         );
-        const dir = new THREE.Vector3(side * 0.06, -0.78 + k * 0.04, -0.64).normalize();
+        const dir = new THREE.Vector3(side * 0.16, -0.68 + k * 0.04, -0.72).normalize();
         const right = new THREE.Vector3(0, 1, 0);
-        geos.push(buildArchedHairCard(root, dir, right, 0.056 + k * 0.006, 0.042, 0.026, 4));
+        geos.push(buildArchedHairCard(root, dir, right, 0.056 + k * 0.005, 0.044, 0.024, 4));
       }
     }
   } else {
-    // Minotaur: dense dark poll tuft tucked between bull horns + draped nape mane hugging yoke
-    const crestCount = 9;
-    for (let i = 0; i < crestCount; i++) {
-      const u = i / (crestCount - 1);
-      const lat = (u - 0.5) * 2.0;
-      const root = new THREE.Vector3(
-        cx + lat * rx * 0.38,
-        cy + ry * (0.84 - Math.abs(lat) * 0.14),
-        cz + rz * 0.06 - 0.012
-      );
-      const dir = new THREE.Vector3(lat * 0.12, -0.05, -1.0).normalize();
-      const right = new THREE.Vector3(1, 0, 0);
-      geos.push(buildArchedHairCard(root, dir, right, 0.072 + (1 - Math.abs(lat)) * 0.022, 0.044, 0.052, 4));
+    // Minotaur: thick dark bull poll tuft nestled between horns + compact muscular nape mane
+    const pollRows = [
+      { zOff: 0.26, yMul: 0.78, len: 0.062, w: 0.052, drop: 0.036, count: 9 },
+      { zOff: 0.02, yMul: 0.86, len: 0.076, w: 0.056, drop: 0.050, count: 11 },
+    ];
+    for (const row of pollRows) {
+      for (let i = 0; i < row.count; i++) {
+        const u = i / (row.count - 1);
+        const lat = (u - 0.5) * 2.0;
+        const root = new THREE.Vector3(
+          cx + lat * rx * 0.42,
+          cy + ry * (row.yMul - Math.abs(lat) * 0.16),
+          cz + rz * row.zOff - 0.010
+        );
+        const dir = new THREE.Vector3(lat * 0.14, -0.14, -0.98).normalize();
+        const right = new THREE.Vector3(1, 0, 0);
+        geos.push(buildArchedHairCard(root, dir, right, row.len + (1 - Math.abs(lat)) * 0.014, row.w, row.drop, 4));
+      }
     }
-    for (let i = 0; i < 11; i++) {
-      const u = i / 10;
-      const lat = (u - 0.5) * 2.0;
-      const root = new THREE.Vector3(
-        cx + lat * rx * 0.62,
-        cy + ry * 0.24,
-        cz - rz * 0.80
-      );
-      const dir = new THREE.Vector3(lat * 0.18, -0.84, -0.52).normalize();
-      const right = new THREE.Vector3(1, 0, 0);
-      geos.push(buildArchedHairCard(root, dir, right, 0.115, 0.052, 0.075, 4));
+    const bullNapeRows = [
+      { yOff: 0.34, zMul: -0.78, len: 0.082, w: 0.058, count: 13, drop: 0.054 },
+      { yOff: 0.02, zMul: -0.82, len: 0.098, w: 0.062, count: 15, drop: 0.068 },
+    ];
+    for (const row of bullNapeRows) {
+      for (let i = 0; i < row.count; i++) {
+        const u = i / (row.count - 1);
+        const lat = (u - 0.5) * 2.0;
+        const root = new THREE.Vector3(
+          cx + lat * rx * 0.62,
+          cy + ry * row.yOff,
+          cz + rz * row.zMul
+        );
+        const dir = new THREE.Vector3(lat * 0.14, -0.88, -0.45).normalize();
+        const right = new THREE.Vector3(1, 0, 0);
+        geos.push(buildArchedHairCard(root, dir, right, row.len, row.w, row.drop, 5));
+      }
     }
   }
 
   if (geos.length === 0) return null;
   const merged = mergeCardGeometries(geos);
-  const mat = createAnisotropicHairCardMaterial(baseColorHex, tipColorHex, 0.58);
+  const mat = createAnisotropicHairCardMaterial(baseColorHex, tipColorHex, 0.56);
   const mesh = new THREE.Mesh(merged, mat);
   mesh.name = `CreatureManeMesh_${creature.morphology}`;
   mesh.castShadow = true;

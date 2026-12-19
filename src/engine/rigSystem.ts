@@ -426,6 +426,8 @@ function evaluateStaticPose(
   applyPostureOffset(rig, posture);
 
   if (pose === 'neutral') {
+    rig.shoulderL.rotation.z = -0.055;
+    rig.shoulderR.rotation.z = 0.055;
     rig.upperArmL.rotation.z = 0.16 + extraArmOutward;
     rig.upperArmR.rotation.z = -0.16 - extraArmOutward;
     rig.upperArmL.rotation.x = 0.04;

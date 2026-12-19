@@ -1271,6 +1271,8 @@ export function enforceMinimumSurfaceClearance(
 
   const clampPinnedSkinPokes = () => {
     const floorGap = Math.min(0.0024, minClearance * 0.6);
+    const pokeDelta = new Float32Array(compactPos.length);
+    let anyPoke = false;
     for (let vi = 0; vi < vCount; vi++) {
       const o = vi * 3;
       const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
@@ -1285,6 +1287,37 @@ export function enforceMinimumSurfaceClearance(
       const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
       if (tangentSq > 0.014 * 0.014) continue;
       if (signedDist < floorGap && signedDist > -maxProximity) {
+        const lift = floorGap - signedDist;
+        let dy = hit.ny * lift;
+        if (isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && py + dy < -0.003) {
+          dy = Math.min(0, -0.003 - py);
+        }
+        pokeDelta[o] = hit.nx * lift;
+        pokeDelta[o + 1] = dy;
+        pokeDelta[o + 2] = hit.nz * lift;
+        anyPoke = true;
+      }
+    }
+    if (!anyPoke) return;
+    // Diffuse localized poke-lifts into immediate 1-ring neighbors so pants/shirts never form sharp spikes/lumps
+    smoothPushOffsets(pokeDelta, neighbors, 1, 0.24);
+    for (let i = 0; i < compactPos.length; i++) {
+      compactPos[i] += pokeDelta[i];
+    }
+    // Second exact safety clamp so diffused vertices still clear the underlying skin
+    for (let vi = 0; vi < vCount; vi++) {
+      const o = vi * 3;
+      const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
+      if (px < rMinX || px > rMaxX || py < rMinY || py > rMaxY || pz < rMinZ || pz > rMaxZ) continue;
+      const qnx = gNorms[o] * windingSign;
+      const qny = gNorms[o + 1] * windingSign;
+      const qnz = gNorms[o + 2] * windingSign;
+      if (!queryClosestSurfaceInto(refAccel, px, py, pz, maxProximity, hit, qnx, qny, qnz)) continue;
+      if (qnx * hit.nx + qny * hit.ny + qnz * hit.nz < 0.35) continue;
+      const signedDist = (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
+      const tangentSq = Math.max(0, hit.distSq - signedDist * signedDist);
+      if (tangentSq > 0.014 * 0.014) continue;
+      if (signedDist < floorGap * 0.9 && signedDist > -maxProximity) {
         const lift = floorGap - signedDist;
         let dy = hit.ny * lift;
         if (isFootwear && hit.qy < 0.025 && hit.ny < -0.35 && py + dy < -0.003) {
@@ -1462,6 +1495,153 @@ export function enforceMinimumSurfaceClearance(
 }
 
 /**
+ * Smooths open garment boundary loops (collars, necklines, sleeve cuffs, waistbands, and hems)
+ * and their immediate 1-ring neighbor rows to eliminate sawtooth zig-zag distortions caused by
+ * barycentric morph extrapolation or localized clearance lifts, then re-clamps clearance over the body.
+ */
+export function fairGarmentBoundaryEdges(
+  compactPos: Float32Array,
+  compactTriangles: Uint32Array,
+  bodyAccel?: SurfaceAccel,
+  minClearance = 0.0032,
+  precomputedAdjacency?: Int32Array[],
+  passes = 2
+): void {
+  const vCount = compactPos.length / 3;
+  if (vCount < 4 || compactTriangles.length < 3) return;
+
+  // Count undirected edge incidences to locate boundary edges (count === 1)
+  const edgeCounts = new Map<number, number>();
+  const edgeKey = (a: number, b: number) => (a < b ? a * vCount + b : b * vCount + a);
+  for (let ti = 0; ti < compactTriangles.length; ti += 3) {
+    const a = compactTriangles[ti];
+    const b = compactTriangles[ti + 1];
+    const c = compactTriangles[ti + 2];
+    const k0 = edgeKey(a, b);
+    const k1 = edgeKey(b, c);
+    const k2 = edgeKey(c, a);
+    edgeCounts.set(k0, (edgeCounts.get(k0) ?? 0) + 1);
+    edgeCounts.set(k1, (edgeCounts.get(k1) ?? 0) + 1);
+    edgeCounts.set(k2, (edgeCounts.get(k2) ?? 0) + 1);
+  }
+
+  // Build boundary-only neighbor lists (normally 2 neighbors along the collar/hem/cuff loop)
+  const boundaryNeighbors: number[][] = Array.from({ length: vCount }, () => []);
+  const isBoundary = new Uint8Array(vCount);
+  for (const [key, count] of edgeCounts.entries()) {
+    if (count !== 1) continue;
+    const a = Math.floor(key / vCount);
+    const b = key - a * vCount;
+    boundaryNeighbors[a].push(b);
+    boundaryNeighbors[b].push(a);
+    isBoundary[a] = 1;
+    isBoundary[b] = 1;
+  }
+
+  let boundaryVertCount = 0;
+  for (let i = 0; i < vCount; i++) if (isBoundary[i]) boundaryVertCount++;
+  if (boundaryVertCount < 3) return;
+
+  const adj = precomputedAdjacency ?? buildAdjacency(vCount, compactTriangles);
+  // Also mark the immediate 1-ring interior row next to open borders for gentle transition fairing
+  const isNearBoundary = new Uint8Array(vCount);
+  for (let vi = 0; vi < vCount; vi++) {
+    if (!isBoundary[vi]) continue;
+    const nb = adj[vi];
+    for (let k = 0; k < nb.length; k++) {
+      if (!isBoundary[nb[k]]) isNearBoundary[nb[k]] = 1;
+    }
+  }
+
+  const snapshot = compactPos.slice();
+  const next = new Float32Array(compactPos.length);
+
+  for (let pass = 0; pass < passes; pass++) {
+    next.set(compactPos);
+    // 1. Curve fairing strictly along each open boundary loop (lambda = 0.34)
+    for (let vi = 0; vi < vCount; vi++) {
+      if (!isBoundary[vi]) continue;
+      const bnb = boundaryNeighbors[vi];
+      if (bnb.length !== 2) continue; // Keep sharp slit/corner junctions pinned
+      const o = vi * 3;
+      const n0 = bnb[0] * 3;
+      const n1 = bnb[1] * 3;
+      const mx = 0.5 * (compactPos[n0] + compactPos[n1]);
+      const my = 0.5 * (compactPos[n0 + 1] + compactPos[n1 + 1]);
+      const mz = 0.5 * (compactPos[n0 + 2] + compactPos[n1 + 2]);
+      // Limit single-pass shift to 6mm so circular collars/cuffs never shrink noticeably
+      let dx = (mx - compactPos[o]) * 0.34;
+      let dy = (my - compactPos[o + 1]) * 0.34;
+      let dz = (mz - compactPos[o + 2]) * 0.34;
+      const step = Math.hypot(dx, dy, dz);
+      if (step > 0.006) {
+        const s = 0.006 / step;
+        dx *= s;
+        dy *= s;
+        dz *= s;
+      }
+      next[o] = compactPos[o] + dx;
+      next[o + 1] = compactPos[o + 1] + dy;
+      next[o + 2] = compactPos[o + 2] + dz;
+    }
+
+    // 2. Gentle 1-ring interior fairing adjacent to borders (lambda = 0.16) to remove puckering
+    for (let vi = 0; vi < vCount; vi++) {
+      if (!isNearBoundary[vi]) continue;
+      const nb = adj[vi];
+      if (nb.length === 0) continue;
+      let ax = 0, ay = 0, az = 0;
+      for (let k = 0; k < nb.length; k++) {
+        const no = nb[k] * 3;
+        ax += compactPos[no];
+        ay += compactPos[no + 1];
+        az += compactPos[no + 2];
+      }
+      const inv = 1 / nb.length;
+      const o = vi * 3;
+      let dx = (ax * inv - compactPos[o]) * 0.16;
+      let dy = (ay * inv - compactPos[o + 1]) * 0.16;
+      let dz = (az * inv - compactPos[o + 2]) * 0.16;
+      const step = Math.hypot(dx, dy, dz);
+      if (step > 0.004) {
+        const s = 0.004 / step;
+        dx *= s;
+        dy *= s;
+        dz *= s;
+      }
+      next[o] = compactPos[o] + dx;
+      next[o + 1] = compactPos[o + 1] + dy;
+      next[o + 2] = compactPos[o + 2] + dz;
+    }
+
+    compactPos.set(next);
+  }
+
+  restoreFlippedTriangleVertices(compactPos, compactTriangles, snapshot);
+
+  // Re-clamp faired boundary & near-boundary vertices so smoothing never dips back into body skin
+  if (bodyAccel && minClearance > 0) {
+    const hit = createClosestSurfaceHit();
+    const floorGap = Math.min(0.0032, minClearance * 0.78);
+    for (let vi = 0; vi < vCount; vi++) {
+      if (!isBoundary[vi] && !isNearBoundary[vi]) continue;
+      const o = vi * 3;
+      const px = compactPos[o], py = compactPos[o + 1], pz = compactPos[o + 2];
+      if (!queryClosestSurfaceInto(bodyAccel, px, py, pz, 0.045, hit)) continue;
+      const sd = (px - hit.qx) * hit.nx + (py - hit.qy) * hit.ny + (pz - hit.qz) * hit.nz;
+      const tSq = Math.max(0, hit.distSq - sd * sd);
+      if (tSq > 0.015 * 0.015) continue;
+      if (sd < floorGap && sd > -0.04) {
+        const lift = floorGap - sd;
+        compactPos[o] += hit.nx * lift;
+        compactPos[o + 1] += hit.ny * lift;
+        compactPos[o + 2] += hit.nz * lift;
+      }
+    }
+  }
+}
+
+/**
  * Resolves single-garment clearance over the live body surface (L0, L1 Catmull-Clark, or lowpolyres).
  */
 export function resolveGarmentBodyClearance(
@@ -1504,6 +1684,16 @@ export function resolveGarmentBodyClearance(
     mhSlot === 'footwear',
     skipChordPass
   );
+  if (isClothBody) {
+    fairGarmentBoundaryEdges(
+      compactPos,
+      compactTriangles,
+      bodyAccel,
+      minClearance,
+      precomputedAdjacency,
+      2
+    );
+  }
 }
 
 /**
@@ -1631,10 +1821,10 @@ export function resolveLayeredGarmentClearance(
       for (let i = 1; i < current.compactPos.length; i += 3) {
         if (current.compactPos[i] < outerMinY) outerMinY = current.compactPos[i];
       }
-      // Capture smoothly from 2.8cm below the pant hem lip upward so shoe collars taper
+      // Capture smoothly from 3.4cm below the pant hem lip upward so shoe collars taper
       // cleanly into slim jeans/leggings before reaching the hem edge.
-      const taperStartY = Math.max(0.045, outerMinY - 0.028);
-      const fullInsideY = outerMinY - 0.002;
+      const taperStartY = Math.max(0.038, outerMinY - 0.034);
+      const fullInsideY = outerMinY - 0.006;
 
       for (let ii = 0; ii < oi; ii++) {
         const inner = sorted[ii];
@@ -1691,14 +1881,14 @@ export function resolveLayeredGarmentClearance(
                 innerNorms[o + 1],
                 innerNorms[o + 2]
               );
-              const tx = hasBody ? hitBody.qx - hitBody.nx * 0.0005 : hitOuter.qx - hitOuter.nx * 0.008;
-              const ty = hasBody ? hitBody.qy - hitBody.ny * 0.0005 : hitOuter.qy - hitOuter.ny * 0.008;
-              const tz = hasBody ? hitBody.qz - hitBody.nz * 0.0005 : hitOuter.qz - hitOuter.nz * 0.008;
+              const tx = hasBody ? hitBody.qx - hitBody.nx * 0.0008 : hitOuter.qx - hitOuter.nx * 0.010;
+              const ty = hasBody ? hitBody.qy - hitBody.ny * 0.0008 : hitOuter.qy - hitOuter.ny * 0.010;
+              const tz = hasBody ? hitBody.qz - hitBody.nz * 0.0008 : hitOuter.qz - hitOuter.nz * 0.010;
               ip[o] = px * (1 - t) + tx * t;
               ip[o + 1] = py * (1 - t) + ty * t;
               ip[o + 2] = pz * (1 - t) + tz * t;
               touched = true;
-              if (current.isOpaque && py >= hitOuter.qy + 0.005 && py >= outerMinY + 0.005) {
+              if (current.isOpaque && py >= hitOuter.qy + 0.004 && py >= outerMinY + 0.004) {
                 if (!inner.hiddenCompactVerts) {
                   inner.hiddenCompactVerts = new Uint8Array(ivCount);
                 }
@@ -1710,7 +1900,7 @@ export function resolveLayeredGarmentClearance(
 
         restoreFlippedTriangleVertices(ip, inner.compactTriangles, snapshotBeforeTuck);
 
-        // Lift covering pant/suit ankle cuff smoothly over footwear upper collar (>= 8.5mm)
+        // Lift covering pant/suit ankle cuff smoothly over footwear upper collar (>= 10.8mm)
         const cp = current.compactPos;
         const snapshotBeforeCuffLift = cp.slice();
         const cvCount = cp.length / 3;
@@ -1719,19 +1909,20 @@ export function resolveLayeredGarmentClearance(
           refitSurfaceAccel(innerAccel, inner.compactPos);
         }
         let outerMoved = false;
+        const cuffClearance = current.mhSlot === 'suit' ? 0.0108 : 0.0095;
         for (let vi = 0; vi < cvCount; vi++) {
           const o = vi * 3;
           const py = cp[o + 1];
           if (py < 0.04 || py > 0.30) continue;
           const px = cp[o];
           const pz = cp[o + 2];
-          if (!queryClosestSurfaceInto(innerAccel, px, py, pz, 0.038, hitIn)) continue;
+          if (!queryClosestSurfaceInto(innerAccel, px, py, pz, 0.040, hitIn)) continue;
           const signedIn =
             (px - hitIn.qx) * hitIn.nx +
             (py - hitIn.qy) * hitIn.ny +
             (pz - hitIn.qz) * hitIn.nz;
-          if (signedIn < 0.0085 && signedIn > -0.028) {
-            const lift = 0.0085 - signedIn;
+          if (signedIn < cuffClearance && signedIn > -0.028) {
+            const lift = cuffClearance - signedIn;
             cp[o] += hitIn.nx * lift;
             cp[o + 1] += hitIn.ny * lift;
             cp[o + 2] += hitIn.nz * lift;
@@ -1751,12 +1942,12 @@ export function resolveLayeredGarmentClearance(
             current.compactPos,
             current.compactTriangles,
             innerAccel,
-            0.0085,
-            0.038,
+            cuffClearance,
+            0.040,
             adj,
             false,
             false,
-            0.016
+            0.018
           );
         }
       }
@@ -1801,6 +1992,23 @@ export function resolveLayeredGarmentClearance(
         current.mhSlot === 'footwear',
         fastTouchup,
         current.mhSlot === 'dress' ? 0.022 : 0.016
+      );
+    }
+
+    if (
+      current.mhSlot === 'top' ||
+      current.mhSlot === 'bottom' ||
+      current.mhSlot === 'dress' ||
+      current.mhSlot === 'suit'
+    ) {
+      const adj = current.adjacency ?? adjCache.get(current.meshId);
+      fairGarmentBoundaryEdges(
+        current.compactPos,
+        current.compactTriangles,
+        bodyAccel,
+        CLEARANCE_BY_SLOT[current.mhSlot] ?? 0.004,
+        adj,
+        2
       );
     }
 

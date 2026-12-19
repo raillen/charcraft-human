@@ -4,6 +4,7 @@ import { clamp } from '../../../core/math';
 import { getOrCreateTexture } from '../../textures/textureCache';
 import { computeCreatureTextureSignature } from '../../creature/creatureConfig';
 import { applyCreatureSkinPattern } from '../../creature/creatureSkinOverlay';
+import { hasSculptedBeastSnout } from '../../creature/creatureSnout';
 import {
   getMpfb2AssetVersion,
   getMpfb2BaseMesh,
@@ -325,12 +326,27 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
     1
   );
 
+  const hasRealBottom = Boolean(
+    config.mhpacks.enabled &&
+      !config.rig.showBaseMesh &&
+      (config.mhpacks.bottomId || config.mhpacks.suitId || config.mhpacks.dressId)
+  );
+  const hasRealTop = Boolean(
+    config.mhpacks.enabled &&
+      !config.rig.showBaseMesh &&
+      (config.mhpacks.topId || config.mhpacks.suitId || config.mhpacks.dressId)
+  );
+  const isSculptedBeast = hasSculptedBeastSnout(config.creature);
+
   const key = [
     'mpfb2skin',
     masks ? `m${masks.size}` : 'nomask',
     body.skinColor,
     body.gender,
     body.basewear,
+    hasRealBottom ? 'hb1' : 'hb0',
+    hasRealTop ? 'ht1' : 'ht0',
+    isSculptedBeast ? 'sb1' : 'sb0',
     body.basewearColor,
     body.basewearTrimColor,
     defStrength.toFixed(2),
@@ -509,8 +525,8 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
             b *= 1 - lt;
           }
 
-          // 7. Lips (pixel-accurate MPFB2 lip mask)
-          if (lipMap > 0.04) {
+          // 7. Lips (pixel-accurate MPFB2 lip mask — suppressed on full sculpted beast muzzles)
+          if (lipMap > 0.04 && !isSculptedBeast) {
             const lipStrength = face.makeup === 'lipstick'
               ? clamp(0.4 + makeupInt * 0.52, 0.4, 0.92)
               : clamp((isFem ? 0.44 : 0.3) + eyes.lipFullness * 0.12, 0.28, 0.58);
@@ -616,13 +632,12 @@ export function createMpfb2SkinTexture(config: CharacterConfig): THREE.Texture {
           }
 
           // 9. Optional athletic / shorts basewear painted cleanly onto torso/pelvis
-          if (body.basewear !== 'none') {
-            // Soft (anti-aliased) region coverage instead of hard thresholds, so
-            // the painted hems read as clean lines rather than texel stairs.
-            const shortsCov = bandCov(y, 0.445, 0.568) * (1 - edge(0.145, absX));
+          // Auto-suppressed underneath real 3D mhpacks bottoms/tops so painted shorts never peek out!
+          if (body.basewear !== 'none' && (!hasRealBottom || (!hasRealTop && body.basewear === 'athletic'))) {
+            const shortsCov = hasRealBottom ? 0 : bandCov(y, 0.445, 0.568) * (1 - edge(0.145, absX));
             let topCov = 0;
             let topTrimCov = 0;
-            if (body.basewear === 'athletic') {
+            if (body.basewear === 'athletic' && !hasRealTop) {
               const torsoBand = bandCov(y, 0.665, 0.745) * (1 - edge(0.115, absX));
               const strap = bandCov(y, 0.745, 0.82) * (1 - edge(0.018, Math.abs(absX - 0.058)));
               topCov = Math.max(torsoBand, strap);

@@ -49,47 +49,68 @@ export function evaluateCreaturePatternField(
   if (pattern === 'none' || intensity <= 0.01) return { mix: 0, shade: 0 };
 
   const absX = Math.abs(x);
-  // Attenuate strong pattern slightly over central eyes/lips so facial expressions stay readable
-  const faceKeep =
-    y > 0.885 && z > 0.048 && absX < 0.032 ? 0.55 : 1.0;
 
-  // Cylindrical wrap coordinate around torso/limbs avoids flat side stretching
+  // Smooth central-face preservation so Naga & Mermaid retain clean expressive faces
+  // with delicate scales framing temples, cheekbones, jaw, neck, and collarbones.
+  let faceKeep = 1.0;
+  if (y > 0.848 && z > 0.010) {
+    if (pattern === 'scales') {
+      const noseDist = Math.hypot(x / 0.044, (y - 0.908) / 0.042);
+      const eyeKeep = clamp((noseDist - 0.72) / 0.65, 0, 1);
+      const foreheadFade = y > 0.916 && absX < 0.042 ? clamp((absX - 0.018) / 0.028, 0.03, 1) : 1;
+      faceKeep = clamp(eyeKeep * foreheadFade, 0.025, 0.65);
+    } else if (y > 0.885 && z > 0.048 && absX < 0.032) {
+      faceKeep = 0.52;
+    }
+  }
+
+  // Isotropic surface coordinates:
+  // Detect arms (|x| > 0.135 in upper torso) vs central torso/head/legs so patterns keep
+  // uniform 1:1 physical scale everywhere instead of stretching into barcodes or polka dots!
+  const isArm = absX > 0.135 && y > 0.40 && y < 0.86;
+  const radialR = Math.max(0.038, Math.hypot(x, z));
   const theta = Math.atan2(x, z);
+  // Arc-length horizontal coordinate (in normalized body-height units, matching `y`!)
+  const arcU = isArm
+    ? (x * 0.72 + z * 0.68)
+    : theta * clamp(radialR, 0.045, 0.145);
+  const arcV = isArm
+    ? (y * 0.92 + Math.atan2(z, Math.max(0.01, absX - 0.135)) * 0.032)
+    : y;
+
   let mix = 0;
   let shade = 0;
 
   if (pattern === 'scales') {
-    const scaleFreqY = 62;
-    const scaleFreqA = 14.5;
-    const row = y * scaleFreqY;
+    // True 1:1 isotropic overlapping hexagonal/diamond reptile & mermaid scales
+    const row = arcV * 112;
     const rowIdx = Math.floor(row);
     const stagger = (rowIdx & 1) * 0.5;
-    const col = theta * scaleFreqA + stagger;
+    const col = arcU * 92 + stagger;
     const fx = (col - Math.floor(col)) - 0.5;
     const fy = (row - rowIdx) - 0.5;
-    // Overlapping diamond/shield scale profile
-    const shield = Math.hypot(fx * 1.15, fy * 0.92 + 0.14);
-    const edge = clamp((shield - 0.36) / 0.16, 0, 1);
-    const ridge = Math.sin(clamp(1 - shield * 1.7, 0, 1) * Math.PI * 0.5);
-    const macro = smoothNoise2(theta * 3.5 + 4, y * 10);
-    mix = clamp((0.35 + ridge * 0.45 + macro * 0.25) * (1 - edge * 0.55), 0, 1);
-    shade = ridge * 0.26 - edge * 0.36;
+    const shield = Math.hypot(fx * 1.08, fy * 1.02 + 0.10);
+    const edge = clamp((shield - 0.36) / 0.14, 0, 1);
+    const ridge = Math.sin(clamp(1 - shield * 1.72, 0, 1) * Math.PI * 0.5);
+    const macro = smoothNoise2(arcU * 14 + 4, arcV * 14);
+    mix = clamp((0.28 + ridge * 0.46 + macro * 0.22) * (1 - edge * 0.60), 0, 1);
+    shade = ridge * 0.20 - edge * 0.28;
   } else if (pattern === 'fur') {
-    const strandA = smoothNoise2(theta * 22 + y * 8, y * 85);
-    const strandB = smoothNoise2(theta * 48 - y * 5, y * 145);
-    const tuft = Math.sin(y * 190 + (strandA - 0.5) * 4.2) * 0.5 + 0.5;
-    const dorsalMask = clamp(0.45 + (z < 0.02 ? 0.35 : 0) + (y < 0.5 ? 0.22 : 0), 0.35, 1.0);
-    mix = clamp((strandA * 0.52 + strandB * 0.3 + tuft * 0.28) * dorsalMask, 0, 1);
-    shade = (strandB - 0.5) * 0.32 + (tuft - 0.5) * 0.14;
+    const strandA = smoothNoise2(arcU * 145 + arcV * 10, arcV * 95);
+    const strandB = smoothNoise2(arcU * 270 - arcV * 6, arcV * 165);
+    const tuft = Math.sin(arcV * 210 + (strandA - 0.5) * 4.0) * 0.5 + 0.5;
+    const dorsalMask = clamp(0.48 + (z < 0.02 ? 0.32 : 0) + (y < 0.5 ? 0.20 : 0), 0.38, 1.0);
+    mix = clamp((strandA * 0.50 + strandB * 0.32 + tuft * 0.24) * dorsalMask, 0, 1);
+    shade = (strandB - 0.5) * 0.26 + (tuft - 0.5) * 0.12;
   } else if (pattern === 'stripes') {
-    const warp = (smoothNoise2(x * 16 + 3, y * 16) - 0.5) * 0.16;
-    const wave = Math.sin((y * 28 + absX * 7 + warp) * Math.PI);
+    const warp = (smoothNoise2(arcU * 22 + 3, arcV * 18) - 0.5) * 0.18;
+    const wave = Math.sin((arcV * 28 + absX * 7 + warp) * Math.PI);
     const band = clamp((wave - 0.08) / 0.38, 0, 1);
-    mix = band * (0.65 + 0.35 * smoothNoise2(theta * 6, y * 14));
+    mix = band * (0.65 + 0.35 * smoothNoise2(arcU * 18, arcV * 14));
     shade = band * -0.18;
   } else if (pattern === 'spots') {
-    const gx = theta * 7.5;
-    const gy = y * 36;
+    const gx = arcU * 48;
+    const gy = arcV * 44;
     const cx = Math.floor(gx);
     const cy = Math.floor(gy);
     let minD = 9;
@@ -104,16 +125,16 @@ export function evaluateCreaturePatternField(
     mix = clamp((r - minD) / 0.1, 0, 1);
     shade = mix * -0.22;
   } else if (pattern === 'chitin') {
-    const seg = Math.sin(y * 34 + absX * 6.5);
+    const seg = Math.sin(arcV * 34 + absX * 6.5);
     const plateGap = clamp(1 - Math.abs(seg) / 0.24, 0, 1);
     const bevel = Math.abs(seg);
-    const micro = smoothNoise2(theta * 14, y * 28);
+    const micro = smoothNoise2(arcU * 45, arcV * 30);
     mix = clamp(0.45 + plateGap * 0.55 + (micro - 0.5) * 0.18, 0, 1);
     shade = bevel * 0.18 - plateGap * 0.42;
   }
 
   return {
-    mix: clamp(mix * intensity * faceKeep, 0, 0.92),
+    mix: clamp(mix * intensity * faceKeep, 0, 0.90),
     shade: shade * intensity * faceKeep,
   };
 }

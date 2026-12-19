@@ -58,6 +58,7 @@ export interface StudioTestHarness {
   } | null;
   loadSeed(seed: string, camera?: CameraPresetId): ReturnType<StudioTestHarness['loadConfig']>;
   loadPreset(presetId: string, camera?: CameraPresetId): ReturnType<StudioTestHarness['loadConfig']>;
+  loadPresetAsync(presetId: string, camera?: CameraPresetId): Promise<ReturnType<StudioTestHarness['loadConfig']>>;
   setView(camera: CameraPresetId): CameraPresetId;
   focus(part: 'head' | 'neck' | 'handL' | 'handR' | 'torso' | 'armL', distance?: number, fromBack?: boolean): void;
   setShader(
@@ -101,6 +102,7 @@ export function createStudioTestHarness(context: HarnessContext): StudioTestHarn
     const benchmark = engine.benchmarkBuildAndRender(clean);
     engine.setCameraPresetImmediate(camera);
     context.commitConfig(clean);
+    void engine.ensureStyleAssets(clean);
 
     return {
       seed: clean.seed,
@@ -178,6 +180,14 @@ export function createStudioTestHarness(context: HarnessContext): StudioTestHarn
     loadPreset: (presetId, camera = 'threeQuarter') => {
       const preset = BUILTIN_PRESETS.find((entry) => entry.id === presetId || entry.name === presetId);
       return preset ? loadConfig(preset.config, camera) : null;
+    },
+    loadPresetAsync: async (presetId, camera = 'threeQuarter') => {
+      const preset = BUILTIN_PRESETS.find((entry) => entry.id === presetId || entry.name === presetId);
+      const engine = context.getEngine();
+      if (!preset || !engine) return null;
+      const clean = enforceCompatibility(structuredClone(preset.config));
+      await engine.ensureStyleAssets(clean);
+      return loadConfig(clean, camera);
     },
     setView: (camera) => {
       context.getEngine()?.setCameraPresetImmediate(camera);

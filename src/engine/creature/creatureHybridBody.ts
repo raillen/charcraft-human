@@ -12,7 +12,12 @@ import {
   buildAnatomicalBeastPawGeometry,
   buildAnatomicalClovenHoofGeometry,
 } from './creatureMeshWeld';
-import { getClovenHoofTextures } from './proceduralTextures';
+import {
+  getClovenHoofTextures,
+  getSerpentScaleTextures,
+  getShaggyPeltTextures,
+  getWarriorLeatherTextures,
+} from './proceduralTextures';
 
 export interface WaistRimInfo {
   waistCutY: number;
@@ -174,35 +179,38 @@ export function computeCreatureTailSpinePoints(
   const radiiY: number[] = [];
 
   if (isLevel2Serpent(creature)) {
-    const startY = waistRim.waistCutY + 0.032;
-    const rx0 = Math.max(0.11, waistRim.waistRimRx * 1.03) * (0.94 + 0.06 * thickScale);
-    const rz0 = Math.max(0.095, waistRim.waistRimRz * 1.05) * (0.94 + 0.06 * thickScale);
+    // Embed startY deeply inside torso so ZERO white waist slit can appear from any angle!
+    const startY = waistRim.waistCutY + 0.074;
+    const rx0 = Math.max(0.11, waistRim.waistRimRx * 1.02) * (0.94 + 0.06 * thickScale);
+    const rz0 = Math.max(0.095, waistRim.waistRimRz * 1.03) * (0.94 + 0.06 * thickScale);
     const cx = waistRim.waistRimCenterX;
     const cz = waistRim.waistRimCenterZ;
 
-    // 7 control knots descending smoothly from waist collar into a plump, round floor coil (`y >= r`)
+    // 8 control knots descending smoothly from embedded waist into muscular floor coil tapering to a whip tip
     const sweep = 0.85 + 0.35 * lenScale;
     const coilTight = 0.55 + coil * 0.55;
     const ctrlPts: THREE.Vector3[] = [
       new THREE.Vector3(cx, startY, cz),
       new THREE.Vector3(cx, Math.max(0.56, startY * 0.67), cz - 0.12),
-      new THREE.Vector3(cx + 0.04 * coil, Math.max(0.28, startY * 0.32), cz - 0.34 * sweep),
-      new THREE.Vector3(cx + 0.24 * coilTight, 0.125 * thickScale, cz - 0.64 * sweep),
-      new THREE.Vector3(cx + 0.52 * coilTight, 0.095 * thickScale, cz - 0.36 * sweep),
-      new THREE.Vector3(cx + 0.44 * coilTight, 0.072 * thickScale, cz + 0.14 * sweep),
-      new THREE.Vector3(cx - 0.14 * coilTight, 0.052 * thickScale, cz + 0.36 * sweep),
-      new THREE.Vector3(cx - 0.56 * coilTight, 0.036 * thickScale, cz + 0.12 * sweep),
+      new THREE.Vector3(cx + 0.04 * coil, Math.max(0.26, startY * 0.30), cz - 0.34 * sweep),
+      new THREE.Vector3(cx + 0.25 * coilTight, 0.115 * thickScale, cz - 0.64 * sweep),
+      new THREE.Vector3(cx + 0.54 * coilTight, 0.085 * thickScale, cz - 0.35 * sweep),
+      new THREE.Vector3(cx + 0.45 * coilTight, 0.060 * thickScale, cz + 0.15 * sweep),
+      new THREE.Vector3(cx - 0.15 * coilTight, 0.036 * thickScale, cz + 0.37 * sweep),
+      new THREE.Vector3(cx - 0.62 * coilTight, 0.016 * thickScale, cz + 0.10 * sweep),
     ];
     const curve = new THREE.CatmullRomCurve3(ctrlPts, false, 'centripetal');
 
     for (let i = 0; i <= numBones; i++) {
       const t = i / numBones;
       const p = curve.getPointAt(t);
-      const rFactor = t < 0.22 ? 1 - t * 0.14 : Math.pow(Math.max(0.08, 1 - (t - 0.22) / 0.86), 0.66);
-      const rx = Math.max(0.018, rx0 * rFactor);
-      const ry = Math.max(0.015, rz0 * rFactor);
-      // Keep resting coil cleanly grounded above y=0
-      if (t >= 0.32) {
+      const hipFlare = t < 0.12 ? 0.94 + (t / 0.12) * 0.10 : 1.04;
+      const rFactor = t < 0.18
+        ? hipFlare * (1 - t * 0.08)
+        : 1.02 * Math.pow(Math.max(0.025, 1 - (t - 0.18) / 0.83), 0.90);
+      const rx = Math.max(0.006, rx0 * rFactor);
+      const ry = Math.max(0.005, rz0 * rFactor);
+      if (t >= 0.30) {
         p.y = Math.max(ry, p.y);
       }
       points.push(p);
@@ -213,32 +221,33 @@ export function computeCreatureTailSpinePoints(
   }
 
   if (isLevel2Mermaid(creature)) {
-    const startY = waistRim.waistCutY + 0.032;
-    const rx0 = Math.max(0.11, waistRim.waistRimRx * 1.03) * (0.94 + 0.06 * thickScale);
-    const rz0 = Math.max(0.095, waistRim.waistRimRz * 1.05) * (0.94 + 0.06 * thickScale);
+    // Embed startY deeply inside torso for a seamless continuous human-to-tail contour
+    const startY = waistRim.waistCutY + 0.072;
+    const rx0 = Math.max(0.11, waistRim.waistRimRx * 1.02) * (0.94 + 0.06 * thickScale);
+    const rz0 = Math.max(0.095, waistRim.waistRimRz * 1.03) * (0.94 + 0.06 * thickScale);
     const cx = waistRim.waistRimCenterX;
     const cz = waistRim.waistRimCenterZ;
 
-    // Graceful standing-to-sweeping mermaid arch resting cleanly near floor plane
+    // Grounded sweeping mermaid tail curving naturally along y = 0
     const ctrlPts: THREE.Vector3[] = [
       new THREE.Vector3(cx, startY, cz),
-      new THREE.Vector3(cx, startY * 0.68, cz - 0.04),
-      new THREE.Vector3(cx, startY * 0.36, cz - 0.16),
-      new THREE.Vector3(cx + 0.04, 0.14 * thickScale, cz - 0.38 * lenScale),
-      new THREE.Vector3(cx + 0.09, 0.075 * thickScale, cz - 0.74 * lenScale),
-      new THREE.Vector3(cx + 0.11, 0.05 * thickScale, cz - 1.04 * lenScale),
+      new THREE.Vector3(cx, startY * 0.66, cz - 0.03),
+      new THREE.Vector3(cx, startY * 0.30, cz - 0.15),
+      new THREE.Vector3(cx + 0.05, 0.105 * thickScale, cz - 0.40 * lenScale),
+      new THREE.Vector3(cx + 0.12, 0.056 * thickScale, cz - 0.78 * lenScale),
+      new THREE.Vector3(cx + 0.16, 0.036 * thickScale, cz - 1.12 * lenScale),
     ];
     const curve = new THREE.CatmullRomCurve3(ctrlPts, false, 'centripetal');
 
     for (let i = 0; i <= numBones; i++) {
       const t = i / numBones;
       const p = curve.getPointAt(t);
-      const hipFlare = t < 0.16 ? 1 + Math.sin((t / 0.16) * Math.PI) * 0.07 : 1;
-      const rFactor = hipFlare * Math.pow(Math.max(0.14, 1 - t * 0.84), 0.78);
-      const rx = Math.max(0.022, rx0 * rFactor);
-      const ry = Math.max(0.018, rz0 * rFactor * (t > 0.72 ? 0.76 : 1));
-      if (t >= 0.45) {
-        p.y = Math.max(ry + 0.008, p.y);
+      const hipFlare = t < 0.16 ? 0.88 + Math.sin((t / 0.16) * Math.PI * 0.5) * 0.16 : 1.03;
+      const rFactor = hipFlare * Math.pow(Math.max(0.11, 1 - t * 0.88), 0.82);
+      const rx = Math.max(0.019, rx0 * rFactor);
+      const ry = Math.max(0.016, rz0 * rFactor * (t > 0.72 ? 0.78 : 1));
+      if (t >= 0.40) {
+        p.y = Math.max(ry + 0.004, p.y);
       }
       points.push(p);
       radiiX.push(rx);
@@ -406,48 +415,23 @@ function buildLoftedTailGeometry(
       const pz = center.z + right.z * (ca * rx) + upNorm.z * (sa * ry * bellyFlat);
 
       positions.push(px, py, pz);
-      uvs.push(u * 2, t * 5);
+      // Map U cleanly 0..1 around circumference (ventral sa=-1 aligns at u=0.75; flip u to center ventral at 0.25!)
+      uvs.push(isLevel2 ? (1.0 - u) : u * 2, isLevel2 ? t * 2.2 : t * 4);
       skinIndex.push(slotIdx[0], slotIdx[1], slotIdx[2], slotIdx[3]);
       skinWeight.push(slotW[0], slotW[1], slotW[2], slotW[3]);
 
-      // Rich organic coloration: upper waist smoothly matches skinColor, fading into patterned tail
+      // For Level 2 textured scales, keep vertex colors near neutral white with gentle waist-skin melt
+      // so the high-resolution procedural PBR scale & ventral scute map shines crisply!
       let cr = baseR;
       let cg = baseG;
       let cb = baseB;
 
       if (isLevel2) {
-        const blendZone = clamp(t / 0.14, 0, 1);
-        const [pr, pg, pb] = applyCreatureSkinPattern(
-          baseR,
-          baseG,
-          baseB,
-          ca * 0.22,
-          0.55 - t * 0.85,
-          sa * 0.22,
-          config.creature
-        );
-        // Stronger rich scale/mermaid pigment down the body while preserving waist seam match
-        const patBoost = blendZone * (isSerpent ? 0.72 : 0.65);
-        cr = pr * (1 - patBoost) + patR * patBoost;
-        cg = pg * (1 - patBoost) + patG * patBoost;
-        cb = pb * (1 - patBoost) + patB * patBoost;
-
-        if (isSerpent && sa < -0.2) {
-          const bellyMask = clamp((-sa - 0.2) / 0.55, 0, 1) * clamp(t / 0.18, 0, 1);
-          const scuteRib = 0.88 + 0.12 * Math.cos(t * 140);
-          cr = cr * (1 - bellyMask) + bellyR * scuteRib * bellyMask;
-          cg = cg * (1 - bellyMask) + bellyG * scuteRib * bellyMask;
-          cb = cb * (1 - bellyMask) + bellyB * scuteRib * bellyMask;
-        }
-        // Subtle diamond scale modulation along length & circumference
-        const scaleStag = (i & 1) * 0.5;
-        const scaleCell = Math.sin((j + scaleStag) * Math.PI) * Math.sin(t * 145);
-        const scaleRipple = 0.88 + 0.16 * scaleCell;
-        cr *= scaleRipple;
-        cg *= scaleRipple;
-        cb *= scaleRipple;
+        const blendZone = clamp(t / 0.10, 0, 1);
+        cr = baseR * (1 - blendZone) + 245 * blendZone;
+        cg = baseG * (1 - blendZone) + 245 * blendZone;
+        cb = baseB * (1 - blendZone) + 245 * blendZone;
       } else if (mode === 'bovine' && t > 0.76) {
-        // Darkened brush tuft at tip of bovine tail
         const tuft = clamp((t - 0.76) / 0.12, 0, 1);
         cr = baseR * (1 - tuft) + patR * 0.65 * tuft;
         cg = baseG * (1 - tuft) + patG * 0.65 * tuft;
@@ -525,14 +509,16 @@ function buildLoftedTailGeometry(
 }
 
 /**
- * Adds sweeping translucent-styled mermaid caudal tail fluke & dorsal ridge fins
- * skinned directly onto the distal `tailBones` so they whip organically with swimming waves.
+ * Adds sweeping translucent iridescent ribbed mermaid caudal tail fluke with
+ * scalloped outer edge, paired dorsal/ventral ray ribs, and root-to-tip pearl gradient.
  */
 function buildMermaidFinsGeometry(
   spine: { points: THREE.Vector3[]; radiiX: number[]; radiiY: number[] },
   finScale: number,
   lastTailBoneIdx: number,
-  prevTailBoneIdx: number
+  prevTailBoneIdx: number,
+  skinHex: string,
+  patternHex: string
 ): THREE.BufferGeometry {
   const fs = clamp(finScale, 0.3, 1.5);
   const tip = spine.points[spine.points.length - 1];
@@ -545,33 +531,57 @@ function buildMermaidFinsGeometry(
 
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const skinIndex: number[] = [];
   const skinWeight: number[] = [];
   const indices: number[] = [];
 
-  const rows = 8;
-  const cols = 12;
+  const rootCol = new THREE.Color(patternHex);
+  const midCol = new THREE.Color(skinHex).lerp(new THREE.Color('#22D3EE'), 0.45);
+  const tipCol = new THREE.Color('#CFFAFE');
+  const tmpCol = new THREE.Color();
+
+  const rows = 12;
+  const cols = 24;
   for (let r = 0; r <= rows; r++) {
-    const v = r / rows; // 0 = base peduncle, 1 = outer forked fluke edge
+    const v = r / rows;
     for (let c = 0; c <= cols; c++) {
-      const u = (c / cols) * 2 - 1; // -1..+1 left to right wing lobe
+      const u = (c / cols) * 2 - 1;
       const absU = Math.abs(u);
-      // Graceful twin-lobe crescent fork
-      const spread = (0.045 + v * 0.34 * fs) * Math.sign(u || 1) * absU;
-      const notch = Math.exp(-Math.pow(absU / 0.28, 2)) * 0.14 * v * fs;
-      const forwardSweep = v * 0.30 * fs - notch + Math.sin(absU * Math.PI * 0.85) * 0.05 * v * fs;
-      const lift = Math.sin(absU * Math.PI) * 0.045 * v * fs;
+      // Graceful billowing lyre/crescent twin lobes with delicate scalloped ray edge
+      const spread = (0.032 + Math.pow(v, 0.85) * 0.36 * fs) * Math.sign(u || 1) * Math.pow(absU, 0.88);
+      const notch = Math.exp(-Math.pow(absU / 0.24, 2)) * 0.17 * v * fs;
+      const rayRib = Math.abs(Math.sin(absU * Math.PI * 5.0));
+      const scallop = (1 - rayRib) * 0.024 * v * v * fs;
+      const forwardSweep =
+        v * 0.36 * fs -
+        notch -
+        scallop +
+        Math.sin(absU * Math.PI * 0.85) * 0.075 * v * fs;
+      const lift =
+        Math.sin(absU * Math.PI) * 0.055 * v * fs +
+        rayRib * 0.009 * Math.sin(v * Math.PI) * fs;
 
       const p = tip
         .clone()
-        .addScaledVector(dir, forwardSweep)
+        .addScaledVector(dir, forwardSweep - 0.025)
         .addScaledVector(right, spread)
         .addScaledVector(finUp, lift);
-      p.y = Math.max(0.004, p.y);
+      p.y = Math.max(0.005, p.y);
 
       positions.push(p.x, p.y, p.z);
       uvs.push(c / cols, v);
-      const wLast = clamp(0.4 + v * 0.6, 0, 1);
+
+      tmpCol.copy(rootCol).lerp(midCol, clamp(v * 1.35, 0, 1)).lerp(tipCol, Math.pow(v, 1.9) * 0.72);
+      // Slightly darken inter-ray valleys for sculptural fin ray relief
+      const ribShade = 0.84 + 0.24 * rayRib;
+      colors.push(
+        clamp(tmpCol.r * ribShade, 0, 1),
+        clamp(tmpCol.g * ribShade, 0, 1),
+        clamp(tmpCol.b * ribShade, 0, 1)
+      );
+
+      const wLast = clamp(0.35 + v * 0.65, 0, 1);
       skinIndex.push(lastTailBoneIdx, prevTailBoneIdx, 0, 0);
       skinWeight.push(wLast, 1 - wLast, 0, 0);
     }
@@ -592,11 +602,366 @@ function buildMermaidFinsGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+/**
+ * Builds sculpted overlapping translucent iridescent hip peplum fins around the
+ * Mermaid waist seam (replaces the old TorusGeometry ring with organic fin petals).
+ */
+function buildMermaidHipPeplumFins(
+  waistRim: WaistRimInfo,
+  finScale: number,
+  skinHex: string,
+  patternHex: string
+): THREE.BufferGeometry {
+  const fs = clamp(finScale, 0.4, 1.4);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const skinIndex: number[] = [];
+  const skinWeight: number[] = [];
+  const indices: number[] = [];
+
+  const rootCol = new THREE.Color(patternHex);
+  const tipCol = new THREE.Color(skinHex).lerp(new THREE.Color('#A5F3FC'), 0.58);
+  const tmpCol = new THREE.Color();
+
+  // 8 overlapping scalloped fin petals flowing down around a low V-shaped waist contour
+  const petalCount = 8;
+  const rows = 5;
+  const cols = 6;
+  const rx = waistRim.waistRimRx * 1.03;
+  const rz = waistRim.waistRimRz * 1.04;
+  const cx = waistRim.waistRimCenterX;
+  const cz = waistRim.waistRimCenterZ;
+  const baseY = waistRim.waistCutY + 0.048;
+
+  for (let p = 0; p < petalCount; p++) {
+    const centerAng = (p / petalCount) * Math.PI * 2 + Math.PI / petalCount;
+    const petalSpan = (Math.PI * 2 / petalCount) * 1.18;
+    const petalLen = (0.095 + 0.032 * Math.abs(Math.sin(centerAng))) * fs;
+    const baseV = positions.length / 3;
+
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows;
+      for (let c = 0; c <= cols; c++) {
+        const u = (c / cols) * 2 - 1;
+        const ang = centerAng + u * petalSpan * 0.5;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        // Low front V-dip matching mermaid anatomy
+        const vDip = Math.max(0, sa) * 0.036;
+        const petalShape = Math.sqrt(Math.max(0.04, 1 - u * u * 0.78));
+        const lenEff = petalLen * petalShape;
+        const ribWave = Math.sin((u + 1) * Math.PI * 2.5) * 0.004 * v;
+        const flare = 1.0 + v * 0.16 * fs + ribWave;
+
+        const px = cx + ca * rx * flare;
+        const py = baseY - vDip - v * lenEff;
+        const pz = cz + sa * rz * flare;
+        positions.push(px, py, pz);
+
+        tmpCol.copy(rootCol).lerp(tipCol, Math.pow(v, 0.75));
+        colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+        skinIndex.push(1, 0, 0, 0); // spine + hips
+        skinWeight.push(0.55 - v * 0.25, 0.45 + v * 0.25, 0, 0);
+      }
+    }
+
+    const stride = cols + 1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const a = baseV + r * stride + c;
+        const b = baseV + (r + 1) * stride + c;
+        const cIdx = baseV + (r + 1) * stride + c + 1;
+        const d = baseV + r * stride + c + 1;
+        indices.push(a, b, d, b, cIdx, d);
+      }
+    }
+  }
+
+  // Sculpted iridescent pearl-edge waist crest band along the upper peplum border
+  const beltSegs = 36;
+  const beltRows = 3;
+  const beltBaseV = positions.length / 3;
+  const pearlTint = new THREE.Color('#D8F7FB');
+  for (let r = 0; r <= beltRows; r++) {
+    const v = r / beltRows;
+    for (let j = 0; j <= beltSegs; j++) {
+      const u = j / beltSegs;
+      const ang = u * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const vDip = Math.max(0, sa) * 0.038;
+      const wave = Math.abs(Math.sin(u * Math.PI * 16)) * 0.005 * (1 - v);
+      const bulge = 1.012 + Math.sin(v * Math.PI) * 0.022;
+      positions.push(
+        cx + ca * rx * bulge,
+        baseY + 0.014 - vDip + wave - v * 0.026,
+        cz + sa * rz * bulge
+      );
+      tmpCol.copy(pearlTint).lerp(rootCol, v * 0.72);
+      colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+      skinIndex.push(1, 0, 0, 0);
+      skinWeight.push(0.65 - v * 0.15, 0.35 + v * 0.15, 0, 0);
+    }
+  }
+  const beltStride = beltSegs + 1;
+  for (let r = 0; r < beltRows; r++) {
+    for (let j = 0; j < beltSegs; j++) {
+      const a = beltBaseV + r * beltStride + j;
+      const b = beltBaseV + (r + 1) * beltStride + j;
+      const cIdx = beltBaseV + (r + 1) * beltStride + j + 1;
+      const d = beltBaseV + r * beltStride + j + 1;
+      indices.push(a, b, d, b, cIdx, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a sculpted low-V overlapping scale girdle sealing the Naga human-to-serpent
+ * waist organically (replaces the old TorusGeometry ring).
+ */
+function buildNagaWaistScaleGirdle(
+  waistRim: WaistRimInfo,
+  skinHex: string,
+  patternHex: string
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const skinIndex: number[] = [];
+  const skinWeight: number[] = [];
+  const indices: number[] = [];
+
+  const topCol = new THREE.Color(skinHex);
+  const botCol = new THREE.Color(patternHex);
+  const tmpCol = new THREE.Color();
+
+  const segs = 36;
+  const rows = 5;
+  const rx = waistRim.waistRimRx * 1.025;
+  const rz = waistRim.waistRimRz * 1.035;
+  const cx = waistRim.waistRimCenterX;
+  const cz = waistRim.waistRimCenterZ;
+  const topY = waistRim.waistCutY + 0.068;
+
+  for (let r = 0; r <= rows; r++) {
+    const v = r / rows;
+    for (let j = 0; j <= segs; j++) {
+      const u = j / segs;
+      const a = u * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      // Graceful front V-dip + subtle scalloped scale edge along the upper rim
+      const vDip = Math.max(0, sa) * 0.044;
+      const rimScallop = Math.abs(Math.sin(u * Math.PI * 10)) * 0.011 * (1 - v);
+      const bulge = 1.0 + Math.sin(v * Math.PI) * 0.045;
+      const px = cx + ca * rx * bulge;
+      const py = topY - vDip - rimScallop - v * 0.075;
+      const pz = cz + sa * rz * bulge;
+      positions.push(px, py, pz);
+
+      tmpCol.copy(topCol).lerp(botCol, Math.pow(v, 0.72));
+      colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+      skinIndex.push(1, 0, 0, 0);
+      skinWeight.push(0.65 - v * 0.35, 0.35 + v * 0.35, 0, 0);
+    }
+  }
+
+  const stride = segs + 1;
+  for (let r = 0; r < rows; r++) {
+    for (let j = 0; j < segs; j++) {
+      const a = r * stride + j;
+      const b = (r + 1) * stride + j;
+      const cIdx = (r + 1) * stride + j + 1;
+      const d = r * stride + j + 1;
+      indices.push(a, b, d, b, cIdx, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds an aquatic iridescent fluted seashell & pearl bodice for the Mermaid
+ * when no `mhpacks` top is equipped, skinned cleanly to `rig.chest` and `rig.spine`.
+ */
+function buildMermaidSeashellBodice(
+  ctx: ModuleBuildContext,
+  parentGroup: THREE.Group,
+  config: CharacterConfig,
+  wireframe: boolean
+): void {
+  const boneIndex = new Map<THREE.Bone, number>(ctx.rig.skeleton.bones.map((b, i) => [b, i]));
+  const chestIdx = boneIndex.get(ctx.rig.chest) ?? 0;
+  const spineIdx = boneIndex.get(ctx.rig.spine) ?? chestIdx;
+
+  const chestBindInv = ctx.rig.skeleton.boneInverses[chestIdx];
+  const chestPos = chestBindInv
+    ? new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(chestBindInv).invert())
+    : ctx.rig.chest.getWorldPosition(new THREE.Vector3());
+
+  const shellMat = ctx.makeMat(
+    {
+      color: '#D8F3F8',
+      roughness: 0.24,
+      metalness: 0.22,
+      side: THREE.DoubleSide,
+    },
+    config,
+    wireframe
+  );
+  const pearlMat = ctx.makeMat(
+    {
+      color: '#F5F0FA',
+      roughness: 0.16,
+      metalness: 0.28,
+    },
+    config,
+    wireframe
+  );
+
+  const assignChestSkin = (geo: THREE.BufferGeometry): void => {
+    const n = geo.attributes.position.count;
+    const si = new Uint16Array(n * 4);
+    const sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      si[i * 4] = chestIdx;
+      si[i * 4 + 1] = spineIdx;
+      sw[i * 4] = 0.85;
+      sw[i * 4 + 1] = 0.15;
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  };
+
+  // Note: rig.chest corresponds to MPFB2 spine02 (mid-back / under-bust), so bust center sits ~13.2cm higher.
+  const bustScale = 0.90 + clamp(config.body.bustVolume, 0, 1) * 0.36;
+  const bustY = chestPos.y + 0.132;
+  const bustZ = chestPos.z + 0.108 + clamp(config.body.bustVolume, 0, 1) * 0.024;
+
+  // Paired radially fluted scallop shells seated cleanly on the bust
+  for (const side of [-1, 1] as const) {
+    const rings = 9;
+    const rads = 14;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const shellR = 0.076 * bustScale;
+
+    for (let r = 0; r <= rings; r++) {
+      const v = r / rings; // 0 = lower hinge, 1 = upper scalloped fan rim
+      for (let c = 0; c <= rads; c++) {
+        const u = (c / rads) * 2 - 1; // -1..+1 across shell fan
+        const fanAng = u * 1.18;
+        const flute = Math.cos(u * Math.PI * 5.0) * 0.0058 * Math.sin(v * Math.PI * 0.85);
+        const rad = shellR * (0.18 + v * 0.86) * (1 + Math.abs(Math.cos(u * Math.PI * 5.0)) * 0.04 * v);
+        const dome = Math.sin(v * Math.PI * 0.85) * Math.cos(u * Math.PI * 0.44) * 0.040 * bustScale;
+
+        const lx = Math.sin(fanAng) * rad * 0.96;
+        const ly = (Math.cos(fanAng) * rad - shellR * 0.42) * 1.02;
+        const lz = dome + flute;
+
+        // Rotate subtly outward to hug the ribcage bust curvature
+        const yaw = side * 0.28;
+        const rx = lx * Math.cos(yaw) + lz * Math.sin(yaw);
+        const rz = -lx * Math.sin(yaw) + lz * Math.cos(yaw);
+
+        pos.push(
+          chestPos.x + side * 0.070 + rx,
+          bustY + ly,
+          bustZ + rz
+        );
+      }
+    }
+
+    const stride = rads + 1;
+    for (let r = 0; r < rings; r++) {
+      for (let c = 0; c < rads; c++) {
+        const a = r * stride + c;
+        const b = (r + 1) * stride + c;
+        const cIdx = (r + 1) * stride + c + 1;
+        const d = r * stride + c + 1;
+        idx.push(a, d, b, b, d, cIdx);
+      }
+    }
+
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    sGeo.setIndex(idx);
+    sGeo.computeVertexNormals();
+    assignChestSkin(sGeo);
+    const sMesh = new THREE.SkinnedMesh(sGeo, shellMat);
+    sMesh.name = side > 0 ? 'MermaidShellL' : 'MermaidShellR';
+    sMesh.castShadow = true;
+    sMesh.receiveShadow = true;
+    sMesh.frustumCulled = false;
+    sMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
+    parentGroup.add(sMesh);
+
+    // Delicate pearl halter strap rising from top of each shell gracefully around the neck
+    const halterPts = [
+      new THREE.Vector3(chestPos.x + side * 0.068, bustY + 0.042 * bustScale, bustZ + 0.010),
+      new THREE.Vector3(chestPos.x + side * 0.056, bustY + 0.105, chestPos.z + 0.072),
+      new THREE.Vector3(chestPos.x + side * 0.044, bustY + 0.168, chestPos.z + 0.015),
+      new THREE.Vector3(chestPos.x + side * 0.022, bustY + 0.172, chestPos.z - 0.048),
+    ];
+    const halterGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(halterPts), 14, 0.0046, 8, false);
+    assignChestSkin(halterGeo);
+    const halterMesh = new THREE.SkinnedMesh(halterGeo, pearlMat);
+    halterMesh.name = side > 0 ? 'MermaidHalterL' : 'MermaidHalterR';
+    halterMesh.frustumCulled = false;
+    halterMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
+    parentGroup.add(halterMesh);
+  }
+
+  // Delicate center pearl brooch & pearl wrap strap around ribcage
+  const centerPearlGeo = new THREE.SphereGeometry(0.013, 12, 10);
+  centerPearlGeo.translate(chestPos.x, bustY - 0.008, bustZ + 0.018);
+  assignChestSkin(centerPearlGeo);
+  const centerPearl = new THREE.SkinnedMesh(centerPearlGeo, pearlMat);
+  centerPearl.name = 'MermaidPearlBrooch';
+  centerPearl.frustumCulled = false;
+  centerPearl.bind(ctx.rig.skeleton, new THREE.Matrix4());
+  parentGroup.add(centerPearl);
+
+  // Back pearl band connecting both shells cleanly around the torso
+  const bandPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 18; i++) {
+    const a = -Math.PI * 0.65 + (i / 18) * Math.PI * 1.30;
+    bandPts.push(new THREE.Vector3(
+      chestPos.x + Math.sin(a) * 0.146,
+      bustY - 0.016,
+      chestPos.z - Math.cos(a) * 0.116
+    ));
+  }
+  const bandGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bandPts), 22, 0.0056, 8, false);
+  assignChestSkin(bandGeo);
+  const bandMesh = new THREE.SkinnedMesh(bandGeo, pearlMat);
+  bandMesh.name = 'MermaidPearlBand';
+  bandMesh.frustumCulled = false;
+  bandMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
+  parentGroup.add(bandMesh);
 }
 
 /**
@@ -731,10 +1096,17 @@ function buildCreatureLoincloth(
   const rx = clamp(waistRim.waistRimRx * 1.09 + 0.016, isWolf ? 0.158 : 0.184, isWolf ? 0.228 : 0.258);
   const rz = clamp(waistRim.waistRimRz * 1.08 + 0.018, isWolf ? 0.120 : 0.138, isWolf ? 0.168 : 0.188);
 
+  const leatherTex = getWarriorLeatherTextures(isWolf ? '#2A2F38' : '#432718', 128);
+  const peltTex = getShaggyPeltTextures(isWolf ? '#3D4454' : '#5E3824', 128);
+
   const leatherMat = ctx.makeMat(
     {
-      color: isWolf ? '#282C34' : '#3C2518',
-      roughness: 0.78,
+      color: '#ffffff',
+      map: leatherTex.map,
+      normalMap: leatherTex.normalMap,
+      normalScale: 0.45,
+      roughnessMap: leatherTex.roughnessMap,
+      roughness: 0.85,
       metalness: 0.06,
       side: THREE.DoubleSide,
     },
@@ -743,8 +1115,12 @@ function buildCreatureLoincloth(
   );
   const peltMat = ctx.makeMat(
     {
-      color: isWolf ? '#3D4452' : '#5E3824',
-      roughness: 0.90,
+      color: '#ffffff',
+      map: peltTex.map,
+      normalMap: peltTex.normalMap,
+      normalScale: 0.52,
+      roughnessMap: peltTex.roughnessMap,
+      roughness: 0.94,
       metalness: 0.02,
       side: THREE.DoubleSide,
     },
@@ -753,9 +1129,9 @@ function buildCreatureLoincloth(
   );
   const metalMat = ctx.makeMat(
     {
-      color: isWolf ? '#9CA3AF' : '#B58B4B',
-      roughness: 0.34,
-      metalness: 0.78,
+      color: isWolf ? '#A8B2C2' : '#C6964B',
+      roughness: 0.30,
+      metalness: 0.84,
     },
     config,
     wireframe
@@ -775,20 +1151,20 @@ function buildCreatureLoincloth(
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   };
 
-  // 1. Thick wrap-around elliptical leather war-belt band
+  // 1. Thick wrap-around elliptical leather war-belt band with textured grain & stitching
   const segs = 36;
-  const beltH = 0.095;
+  const beltH = 0.098;
   const bPos: number[] = [];
   const bUv: number[] = [];
   const bIdx: number[] = [];
   for (let row = 0; row <= 2; row++) {
     const v = row / 2;
     const y = beltY + beltH * (0.5 - v) - (row === 1 ? 0 : 0.004);
-    const bulge = row === 1 ? 1.04 : 1.0;
+    const bulge = row === 1 ? 1.045 : 1.0;
     for (let j = 0; j <= segs; j++) {
       const u = j / segs;
       const a = u * Math.PI * 2;
-      const sag = -Math.cos(a) * 0.012; // subtle V dip at front buckle
+      const sag = -Math.cos(a) * 0.014;
       bPos.push(cx + Math.sin(a) * rx * bulge, y + sag, cz + Math.cos(a) * rz * bulge);
       bUv.push(u * 4, v);
     }
@@ -817,16 +1193,36 @@ function buildCreatureLoincloth(
   beltMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
   parentGroup.add(beltMesh);
 
-  // 2. Forged metal shield centerpiece buckle + flanking rivets
-  const buckleGeo = new THREE.BoxGeometry(0.115, 0.112, 0.028);
-  buckleGeo.translate(cx, beltY - 0.012, cz + rz * 1.055);
-  assignBeltSkin(buckleGeo);
-  const buckleMesh = new THREE.SkinnedMesh(buckleGeo, metalMat);
+  // 2. Sculpted beveled octagonal forged warrior shield buckle + raised ring boss & rivets
+  const shieldPlateGeo = new THREE.CylinderGeometry(0.064, 0.056, 0.022, 8);
+  shieldPlateGeo.rotateX(Math.PI / 2);
+  shieldPlateGeo.rotateZ(Math.PI / 8);
+  shieldPlateGeo.scale(1.06, 1.02, 1.0);
+  shieldPlateGeo.translate(cx, beltY - 0.014, cz + rz * 1.055);
+  assignBeltSkin(shieldPlateGeo);
+  const buckleMesh = new THREE.SkinnedMesh(shieldPlateGeo, metalMat);
   buckleMesh.name = 'CreatureBeltBuckle';
   buckleMesh.castShadow = true;
   buckleMesh.frustumCulled = false;
   buckleMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
   parentGroup.add(buckleMesh);
+
+  const ringBossGeo = new THREE.TorusGeometry(0.036, 0.0085, 10, 20);
+  ringBossGeo.translate(cx, beltY - 0.014, cz + rz * 1.055 + 0.013);
+  assignBeltSkin(ringBossGeo);
+  const ringBoss = new THREE.SkinnedMesh(ringBossGeo, metalMat);
+  ringBoss.frustumCulled = false;
+  ringBoss.bind(ctx.rig.skeleton, new THREE.Matrix4());
+  parentGroup.add(ringBoss);
+
+  const centerStudGeo = new THREE.SphereGeometry(0.016, 10, 8);
+  centerStudGeo.scale(1, 1, 0.65);
+  centerStudGeo.translate(cx, beltY - 0.014, cz + rz * 1.055 + 0.016);
+  assignBeltSkin(centerStudGeo);
+  const centerStud = new THREE.SkinnedMesh(centerStudGeo, metalMat);
+  centerStud.frustumCulled = false;
+  centerStud.bind(ctx.rig.skeleton, new THREE.Matrix4());
+  parentGroup.add(centerStud);
 
   for (const angDeg of [-78, -50, -28, 28, 50, 78]) {
     const a = (angDeg * Math.PI) / 180;
@@ -841,6 +1237,51 @@ function buildCreatureLoincloth(
     rivetMesh.frustumCulled = false;
     rivetMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
     parentGroup.add(rivetMesh);
+  }
+
+  // 2b. Forearm warrior leather bracers on Minotaur & Werewolf when wearing no sleeves
+  if (!config.mhpacks.topId && !config.mhpacks.suitId) {
+    const forearmBones: Array<[THREE.Bone, THREE.Bone, number]> = [
+      [ctx.rig.forearmL, ctx.rig.handL, 1],
+      [ctx.rig.forearmR, ctx.rig.handR, -1],
+    ];
+    for (const [fBone, hBone, side] of forearmBones) {
+      const fIdx = boneIndex.get(fBone);
+      const hIdx = boneIndex.get(hBone);
+      if (fIdx === undefined || hIdx === undefined) continue;
+      const fInv = ctx.rig.skeleton.boneInverses[fIdx];
+      const hInv = ctx.rig.skeleton.boneInverses[hIdx];
+      if (!fInv || !hInv) continue;
+      const pF = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(fInv).invert());
+      const pH = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(hInv).invert());
+      const axis = pH.clone().sub(pF);
+      const len = axis.length();
+      if (len < 0.08) continue;
+      const dir = axis.clone().normalize();
+      const mid = pF.clone().lerp(pH, 0.56);
+      const bracerR = isWolf ? 0.048 : 0.056;
+      const bracerGeo = new THREE.CylinderGeometry(bracerR * 0.92, bracerR * 1.08, len * 0.52, 16, 1, true);
+      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      bracerGeo.applyQuaternion(quat);
+      bracerGeo.translate(mid.x, mid.y, mid.z);
+      const n = bracerGeo.attributes.position.count;
+      const si = new Uint16Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        si[i * 4] = fIdx;
+        si[i * 4 + 1] = hIdx;
+        sw[i * 4] = 0.85;
+        sw[i * 4 + 1] = 0.15;
+      }
+      bracerGeo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      bracerGeo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      const bracerMesh = new THREE.SkinnedMesh(bracerGeo, leatherMat);
+      bracerMesh.name = `CreatureBracer_${side > 0 ? 'L' : 'R'}`;
+      bracerMesh.castShadow = true;
+      bracerMesh.frustumCulled = false;
+      bracerMesh.bind(ctx.rig.skeleton, new THREE.Matrix4());
+      parentGroup.add(bracerMesh);
+    }
   }
 
   // 3. Layered front & back draped loincloth panels (plus shorter hip tassets covering sides cleanly)
@@ -1002,12 +1443,20 @@ export function buildCreatureLowerBodyAndTail(
       radSegs
     );
 
+    const scaleTex = level2
+      ? getSerpentScaleTextures(config.body.skinColor, c.skinPatternColor, mode === 'mermaid', 256)
+      : null;
+
     const tailMat = ctx.makeMat(
       {
         color: mode === 'bovine' ? '#8c7264' : mode === 'lupine' ? '#8e9298' : '#ffffff',
         vertexColors: true,
-        roughness: mode === 'serpent' || mode === 'mermaid' ? 0.42 : 0.72,
-        metalness: mode === 'mermaid' ? 0.12 : mode === 'serpent' ? 0.06 : 0.02,
+        map: scaleTex?.map ?? null,
+        normalMap: scaleTex?.normalMap ?? null,
+        normalScale: scaleTex ? (mode === 'mermaid' ? 0.42 : 0.56) : undefined,
+        roughnessMap: scaleTex?.roughnessMap ?? null,
+        roughness: mode === 'mermaid' ? 0.36 : mode === 'serpent' ? 0.46 : 0.72,
+        metalness: mode === 'mermaid' ? 0.16 : mode === 'serpent' ? 0.08 : 0.02,
       },
       config,
       wireframe
@@ -1022,18 +1471,21 @@ export function buildCreatureLowerBodyAndTail(
     parentGroup.add(tailMesh);
 
     if (mode === 'mermaid') {
-      // Wide twin-lobe caudal fluke fin
+      // Ribbed iridescent twin-lobe scalloped caudal fluke fin
       const finGeo = buildMermaidFinsGeometry(
         spine,
         c.finScale,
         tailBonesList.length - 1,
-        tailBonesList.length - 2
+        tailBonesList.length - 2,
+        config.body.skinColor,
+        c.skinPatternColor
       );
       const finMat = ctx.makeMat(
         {
-          color: shiftHex(c.skinPatternColor, 0.12),
-          roughness: 0.24,
-          metalness: 0.12,
+          color: '#ffffff',
+          vertexColors: true,
+          roughness: 0.22,
+          metalness: 0.18,
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.88,
@@ -1049,60 +1501,50 @@ export function buildCreatureLowerBodyAndTail(
       finMesh.bind(tailSkeleton, new THREE.Matrix4());
       parentGroup.add(finMesh);
 
-      // Decorative waist hip collar belt fins sealing the human-to-mermaid seam cleanly
-      const hipCollarGeo = new THREE.TorusGeometry(waistRim.waistRimRx * 0.99, 0.018 * clamp(c.finScale, 0.4, 1.4), 10, 28);
-      hipCollarGeo.rotateX(Math.PI / 2);
-      hipCollarGeo.scale(1.0, 1.35, waistRim.waistRimRz / Math.max(0.05, waistRim.waistRimRx));
-      hipCollarGeo.translate(waistRim.waistRimCenterX, waistRim.waistCutY + 0.024, waistRim.waistRimCenterZ);
-      const hcCount = hipCollarGeo.attributes.position.count;
-      const hcIdx = new Uint16Array(hcCount * 4);
-      const hcW = new Float32Array(hcCount * 4);
-      for (let i = 0; i < hcCount; i++) {
-        hcIdx[i * 4] = 1; // rig.spine
-        hcIdx[i * 4 + 1] = 0; // rig.hips
-        hcW[i * 4] = 0.6;
-        hcW[i * 4 + 1] = 0.4;
+      // Sculpted organic overlapping translucent hip peplum fins (replaces old TorusGeometry ring!)
+      const peplumGeo = buildMermaidHipPeplumFins(
+        waistRim,
+        c.finScale,
+        config.body.skinColor,
+        c.skinPatternColor
+      );
+      const peplumMesh = new THREE.SkinnedMesh(peplumGeo, finMat);
+      peplumMesh.name = 'CreatureMermaidHipPeplum';
+      peplumMesh.castShadow = true;
+      peplumMesh.frustumCulled = false;
+      peplumMesh.bind(tailSkeleton, new THREE.Matrix4());
+      parentGroup.add(peplumMesh);
+
+      // Sculpted fluted iridescent seashell & pearl aquatic bodice when unequipped
+      if (!config.mhpacks.topId && !config.mhpacks.suitId && !config.mhpacks.dressId) {
+        buildMermaidSeashellBodice(ctx, parentGroup, config, wireframe);
       }
-      hipCollarGeo.setAttribute('skinIndex', new THREE.BufferAttribute(hcIdx, 4));
-      hipCollarGeo.setAttribute('skinWeight', new THREE.BufferAttribute(hcW, 4));
-      const collarMesh = new THREE.SkinnedMesh(hipCollarGeo, finMat);
-      collarMesh.name = 'CreatureMermaidWaistCollar';
-      collarMesh.castShadow = true;
-      collarMesh.frustumCulled = false;
-      collarMesh.bind(tailSkeleton, new THREE.Matrix4());
-      parentGroup.add(collarMesh);
     } else if (mode === 'serpent') {
-      // Sculpted layered waist collar cuff blending human skin into serpentine scales seamlessly
-      const collarGeo = new THREE.TorusGeometry(waistRim.waistRimRx * 0.99, 0.014, 8, 28);
-      collarGeo.rotateX(Math.PI / 2);
-      collarGeo.scale(1.0, 1.5, waistRim.waistRimRz / Math.max(0.05, waistRim.waistRimRx));
-      collarGeo.translate(waistRim.waistRimCenterX, waistRim.waistCutY + 0.025, waistRim.waistRimCenterZ);
-      const scCount = collarGeo.attributes.position.count;
-      const scIdx = new Uint16Array(scCount * 4);
-      const scW = new Float32Array(scCount * 4);
-      for (let i = 0; i < scCount; i++) {
-        scIdx[i * 4] = 1;
-        scIdx[i * 4 + 1] = 0;
-        scW[i * 4] = 0.6;
-        scW[i * 4 + 1] = 0.4;
-      }
-      collarGeo.setAttribute('skinIndex', new THREE.BufferAttribute(scIdx, 4));
-      collarGeo.setAttribute('skinWeight', new THREE.BufferAttribute(scW, 4));
-      const collarMat = ctx.makeMat(
+      // Organic low-V overlapping scale waist girdle seamlessly uniting torso & serpent coils
+      const girdleGeo = buildNagaWaistScaleGirdle(
+        waistRim,
+        config.body.skinColor,
+        c.skinPatternColor
+      );
+      const girdleMat = ctx.makeMat(
         {
-          color: shiftHex(c.skinPatternColor, 0.04),
+          color: '#ffffff',
+          vertexColors: true,
+          normalMap: scaleTex?.normalMap ?? null,
+          normalScale: 0.42,
           roughness: 0.42,
           metalness: 0.08,
+          side: THREE.DoubleSide,
         },
         config,
         wireframe
       );
-      const collarMesh = new THREE.SkinnedMesh(collarGeo, collarMat);
-      collarMesh.name = 'CreatureSerpentWaistCollar';
-      collarMesh.castShadow = true;
-      collarMesh.frustumCulled = false;
-      collarMesh.bind(tailSkeleton, new THREE.Matrix4());
-      parentGroup.add(collarMesh);
+      const girdleMesh = new THREE.SkinnedMesh(girdleGeo, girdleMat);
+      girdleMesh.name = 'CreatureSerpentWaistGirdle';
+      girdleMesh.castShadow = true;
+      girdleMesh.frustumCulled = false;
+      girdleMesh.bind(tailSkeleton, new THREE.Matrix4());
+      parentGroup.add(girdleMesh);
     }
   }
 }

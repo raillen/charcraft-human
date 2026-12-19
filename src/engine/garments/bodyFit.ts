@@ -123,6 +123,82 @@ export function applyBodyFit(group: THREE.Object3D, m: BodyMetrics, opts: BodyFi
       v.applyMatrix4(toLocal);
       position.setXYZ(i, v.x, v.y, v.z);
     }
+
+    // Smooth localized projection steps across connected vertices, then clamp back above body volume
+    const idxAttr = object.geometry.getIndex();
+    if (idxAttr && position.count >= 6 && position.count <= 25000) {
+      const nb: number[][] = Array.from({ length: position.count }, () => []);
+      for (let ti = 0; ti < idxAttr.count; ti += 3) {
+        const a = idxAttr.getX(ti);
+        const b = idxAttr.getX(ti + 1);
+        const c = idxAttr.getX(ti + 2);
+        nb[a].push(b, c);
+        nb[b].push(a, c);
+        nb[c].push(a, b);
+      }
+      const next = new Float32Array(position.count * 3);
+      for (let sPass = 0; sPass < 2; sPass++) {
+        for (let i = 0; i < position.count; i++) {
+          const list = nb[i];
+          const px = position.getX(i), py = position.getY(i), pz = position.getZ(i);
+          if (list.length === 0) {
+            next[i * 3] = px; next[i * 3 + 1] = py; next[i * 3 + 2] = pz;
+            continue;
+          }
+          let ax = 0, ay = 0, az = 0;
+          for (let k = 0; k < list.length; k++) {
+            const ni = list[k];
+            ax += position.getX(ni);
+            ay += position.getY(ni);
+            az += position.getZ(ni);
+          }
+          const invLen = 1 / list.length;
+          v.set(
+            px + (ax * invLen - px) * 0.22,
+            py + (ay * invLen - py) * 0.22,
+            pz + (az * invLen - pz) * 0.22
+          ).applyMatrix4(toRoot);
+
+          if (opts.torso && v.y > m.hipY - 0.03 && v.y < torsoTop + 0.03) {
+            const [wx, wz] = radiiAt(v.y);
+            const n = (v.x / wx) ** 2 + (v.z / wz) ** 2;
+            if (n < 1 && n > 1e-8) {
+              const s = 1 / Math.sqrt(n);
+              v.x *= s;
+              v.z *= s;
+            }
+          }
+          for (const s of spheres) {
+            delta.copy(v).sub(s.c);
+            const d = delta.length();
+            if (d < s.r) {
+              if (d < 1e-6) delta.set(0, 0, 1); else delta.divideScalar(d);
+              v.copy(s.c).addScaledVector(delta, s.r);
+            }
+          }
+          for (const c of capsules) {
+            ab.copy(c.b).sub(c.a);
+            ap.copy(v).sub(c.a);
+            const t = THREE.MathUtils.clamp(ap.dot(ab) / ab.lengthSq(), 0, 1);
+            closest.copy(c.a).addScaledVector(ab, t);
+            delta.copy(v).sub(closest);
+            const d = delta.length();
+            if (d < c.r) {
+              if (d < 1e-6) delta.set(0, 0, 1); else delta.divideScalar(d);
+              v.copy(closest).addScaledVector(delta, c.r);
+            }
+          }
+          v.applyMatrix4(toLocal);
+          next[i * 3] = v.x;
+          next[i * 3 + 1] = v.y;
+          next[i * 3 + 2] = v.z;
+        }
+        for (let i = 0; i < position.count; i++) {
+          position.setXYZ(i, next[i * 3], next[i * 3 + 1], next[i * 3 + 2]);
+        }
+      }
+    }
+
     position.needsUpdate = true;
     object.geometry.computeVertexNormals();
     object.geometry.computeBoundingBox();

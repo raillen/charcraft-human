@@ -472,10 +472,161 @@ test('hoof and paw geometries have positive outward signed volume (no inverted i
   assert.ok(pawVol > 0, `paw signed volume must be > 0 (outward normals), got ${pawVol}`);
   pawGeo.dispose();
 
-  // Ensure Minotaur and Werewolf presets don't equip modern denim shorts
+  // Ensure Minotaur and Werewolf presets don't equip modern denim shorts and Mermaid uses seashell bodice
   const minoPreset = BUILTIN_PRESETS.find((p) => p.id === 'preset_creature_minotaur');
   const wolfPreset = BUILTIN_PRESETS.find((p) => p.id === 'preset_creature_werewolf');
+  const mermaidPreset = BUILTIN_PRESETS.find((p) => p.id === 'preset_creature_mermaid');
   assert.equal(minoPreset?.config.mhpacks.bottomId, null);
+  assert.equal(minoPreset?.config.mhpacks.eyebrowsId, null);
   assert.equal(wolfPreset?.config.mhpacks.bottomId, null);
+  assert.equal(mermaidPreset?.config.mhpacks.topId, null);
 });
+
+test('hasSculptedBeastSnout activates only for true beast morphologies with long snouts and builds finite meshes', async () => {
+  const { DEFAULT_CHARACTER_CONFIG } = await import('../../core/catalog');
+  const { hasSculptedBeastSnout, buildSculptedBeastSnout } = await import('./creatureSnout');
+
+  const mino = normalizeCreatureParams(resolveCreaturePresetPatch('minotaur'));
+  const wolf = normalizeCreatureParams(resolveCreaturePresetPatch('werewolf'));
+  const naga = normalizeCreatureParams(resolveCreaturePresetPatch('naga'));
+  const faun = normalizeCreatureParams(resolveCreaturePresetPatch('faun'));
+  const orc = normalizeCreatureParams({ ...wolf, snoutLength: 0.42 });
+
+  assert.equal(hasSculptedBeastSnout(mino), true);
+  assert.equal(hasSculptedBeastSnout(wolf), true);
+  assert.equal(hasSculptedBeastSnout(naga), false);
+  assert.equal(hasSculptedBeastSnout(faun), false);
+  assert.equal(hasSculptedBeastSnout(orc), false);
+
+  const mockLm: any = {
+    noseBridge: { position: new THREE.Vector3(0, 0.04, 0.09) },
+    noseTip: { position: new THREE.Vector3(0, 0.015, 0.115) },
+    mouthCenter: { position: new THREE.Vector3(0, -0.025, 0.095) },
+    chinTip: { position: new THREE.Vector3(0, -0.075, 0.088) },
+  };
+  for (const creature of [mino, wolf]) {
+    const group = buildSculptedBeastSnout(
+      { ...DEFAULT_CHARACTER_CONFIG, creature },
+      mockLm,
+      0.16
+    );
+    assert.ok(group && group.children.length >= 4, `expected rich sculpted snout group for ${creature.morphology}`);
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const pos = obj.geometry.getAttribute('position') as THREE.BufferAttribute;
+        assert.ok(pos && pos.count > 0);
+        for (let i = 0; i < pos.count; i++) {
+          assert.ok(Number.isFinite(pos.getX(i)) && Number.isFinite(pos.getY(i)) && Number.isFinite(pos.getZ(i)));
+        }
+        obj.geometry.dispose();
+      }
+    });
+  }
+});
+
+test('computeMpfb2TargetStack clamps stacked broad/muscular shoulder weights to prevent coat-hanger shelves', async () => {
+  const { DEFAULT_CHARACTER_CONFIG } = await import('../../core/catalog');
+  const { computeMpfb2TargetStack } = await import('../styles/mpfb2/targetMapping');
+  const cfg = structuredClone(DEFAULT_CHARACTER_CONFIG);
+  cfg.body.shoulderWidth = 1.32;
+  cfg.body.build = 0.95;
+  cfg.body.torsoShape = 'broad';
+  cfg.body.musculature = 0.98;
+  cfg.body.muscleDefinition = 0.95;
+  cfg.body.bodyFat = 0.08;
+
+  const stack = computeMpfb2TargetStack(cfg, {
+    macrotargets: {},
+    macrodetails: {},
+  } as any);
+  const byPath = new Map(stack.map((e) => [e.path, e.weight]));
+  assert.ok((byPath.get('torso/measure-shoulder-dist-incr.target.gz') ?? 0) <= 1.051);
+  assert.ok((byPath.get('torso/torso-scale-horiz-incr.target.gz') ?? 0) <= 0.881);
+  assert.ok((byPath.get('arms/l-upperarm-shoulder-muscle-incr.target.gz') ?? 0) > 0.35);
+  assert.ok((byPath.get('arms/l-upperarm-muscle-incr.target.gz') ?? 0) > 0.25);
+});
+
+test('buildSculptedBeastSnout lofted muzzles have positive outward signed volume (no inside-out winding)', async () => {
+  const { DEFAULT_CHARACTER_CONFIG } = await import('../../core/catalog');
+  const { buildSculptedBeastSnout } = await import('./creatureSnout');
+
+  const signedVolume = (geo: THREE.BufferGeometry): number => {
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const idx = geo.getIndex();
+    assert.ok(idx, 'geometry must be indexed');
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const cross = new THREE.Vector3();
+    let vol = 0;
+    for (let i = 0; i < idx.count; i += 3) {
+      a.fromBufferAttribute(pos, idx.getX(i));
+      b.fromBufferAttribute(pos, idx.getX(i + 1));
+      c.fromBufferAttribute(pos, idx.getX(i + 2));
+      cross.crossVectors(b, c);
+      vol += a.dot(cross) / 6;
+    }
+    return vol;
+  };
+
+  const mockLm: any = {
+    noseBridge: { position: new THREE.Vector3(0, 0.04, 0.09) },
+    noseTip: { position: new THREE.Vector3(0, 0.015, 0.115) },
+    mouthCenter: { position: new THREE.Vector3(0, -0.025, 0.095) },
+    chinTip: { position: new THREE.Vector3(0, -0.075, 0.088) },
+  };
+  const checkedNames = new Set([
+    'MinotaurMuzzleBridge',
+    'MinotaurRhinarium',
+    'MinotaurLowerJaw',
+    'MinotaurLips',
+    'WerewolfUpperMuzzle',
+    'WerewolfUpperFlews',
+    'WerewolfRhinarium',
+    'WerewolfLowerJaw',
+  ]);
+  let checkedCount = 0;
+
+  for (const morph of ['minotaur', 'werewolf'] as const) {
+    const creature = normalizeCreatureParams(resolveCreaturePresetPatch(morph));
+    const group = buildSculptedBeastSnout({ ...DEFAULT_CHARACTER_CONFIG, creature }, mockLm, 0.16);
+    assert.ok(group);
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (checkedNames.has(obj.name)) {
+          const vol = signedVolume(obj.geometry);
+          assert.ok(vol > 0, `${obj.name} signed volume must be > 0 (outward CCW), got ${vol}`);
+          checkedCount++;
+        }
+        obj.geometry.dispose();
+      }
+    });
+  }
+  assert.equal(checkedCount, checkedNames.size);
+});
+
+test('MPFB2 and LowPolyRes skinWeights split shoulder01.L/R 30% clavicle / 70% UpperArmRoll', async () => {
+  const { accumulateCanonicalGlobalWeights } = await import('../styles/mpfb2/skinWeights');
+  const { accumulateLowPolyGlobalWeights } = await import('../styles/lowpolyres/skinWeights');
+
+  const boneNames = ['Hips', 'Shoulder_L', 'UpperArm_L', 'UpperArmRoll_L', 'Shoulder_R', 'UpperArm_R', 'UpperArmRoll_R'];
+  const weights: Record<string, Array<[number, number]>> = {
+    'shoulder01.L': [[0, 1.0]],
+    'shoulder01.R': [[1, 1.0]],
+  };
+
+  const mpfb2 = accumulateCanonicalGlobalWeights('default', 2, weights, boneNames);
+  assert.ok(Math.abs((mpfb2[0].get(1) ?? 0) - 0.30) < 1e-6);
+  assert.ok(Math.abs((mpfb2[0].get(3) ?? 0) - 0.70) < 1e-6);
+  assert.ok(Math.abs((mpfb2[1].get(4) ?? 0) - 0.30) < 1e-6);
+  assert.ok(Math.abs((mpfb2[1].get(6) ?? 0) - 0.70) < 1e-6);
+
+  const lowPoly = accumulateLowPolyGlobalWeights(2, weights, boneNames);
+  assert.ok(Math.abs((lowPoly[0].get(1) ?? 0) - 0.30) < 1e-6);
+  assert.ok(Math.abs((lowPoly[0].get(3) ?? 0) - 0.70) < 1e-6);
+  assert.ok(Math.abs((lowPoly[1].get(4) ?? 0) - 0.30) < 1e-6);
+  assert.ok(Math.abs((lowPoly[1].get(6) ?? 0) - 0.70) < 1e-6);
+});
+
+
 

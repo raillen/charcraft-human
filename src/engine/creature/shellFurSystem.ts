@@ -157,39 +157,38 @@ function evaluateFurMask(
   if (footWeight > 0.25) return 0;
   // Smooth feathered wrist taper instead of hard mid-forearm sleeve cutoff!
   const handFade = 1 - smoothRange(0.06, 0.36, handWeight);
-  if (handFade <= 0.02) return 0;
+  if (handFade <= 0.01) return 0;
 
-  // Terminate strictly above the hoof/paw weld ring so ZERO fur specks hover over ankles/hooves!
-  const minFurY = ankleCutY + 0.055;
+  // Reach right down to the feathered fetlock cuff so ZERO bare shin gap shows above hooves/paws
+  const minFurY = ankleCutY + 0.012;
   if (y < minFurY) return 0;
-  const botFade = smoothRange(minFurY, minFurY + 0.10, y);
+  const botFade = smoothRange(minFurY, minFurY + 0.09, y);
 
   if (morphology === 'faun') {
-    const maxY = hasBottomGarment ? hipY - 0.10 : hipY + 0.03;
+    const maxY = hasBottomGarment ? hipY + 0.015 : hipY + 0.08;
     if (y > maxY) return 0;
-    const fadeTop = smoothRange(maxY, maxY - 0.12, y);
+    const fadeTop = smoothRange(maxY, maxY - 0.14, y);
     return fadeTop * botFade * handFade;
   }
 
   if (morphology === 'minotaur') {
-    if (headWeight > 0.14 || y > neckY + 0.05) return 0;
-    const yNeckFade = smoothRange(neckY + 0.05, neckY - 0.16, y);
-    const neckFade = (1 - smoothRange(0.08, 0.56, neckWeight) * (z > 0.008 ? 1 : 0.48)) * yNeckFade;
-    const upperBoost = 0.80 + 0.20 * smoothRange(neckY - 0.28, neckY - 0.10, y);
-    const backBoost = 0.86 + 0.14 * smoothRange(0.06, -0.06, z);
-    // Smooth elliptical sternum/pectoral fade (replaces sharp rectangular box edge on chest!)
+    if (headWeight > 0.16 || y > neckY + 0.06) return 0;
+    const yNeckFade = smoothRange(neckY + 0.06, neckY - 0.14, y);
+    const neckFade = (1 - smoothRange(0.10, 0.58, neckWeight) * (z > 0.008 ? 1 : 0.42)) * yNeckFade;
+    const upperBoost = 0.84 + 0.16 * smoothRange(neckY - 0.28, neckY - 0.10, y);
+    const backBoost = 0.88 + 0.12 * smoothRange(0.06, -0.06, z);
     const coreX = 1 - smoothRange(0.06, 0.18, Math.abs(x));
     const coreY = smoothRange(hipY + 0.02, hipY + 0.16, y) * (1 - smoothRange(neckY - 0.22, neckY - 0.06, y));
     const coreZ = smoothRange(0.02, 0.10, z);
-    const frontCoreRelief = 1 - 0.34 * coreX * coreY * coreZ;
-    return clamp(upperBoost * backBoost * neckFade * frontCoreRelief * botFade * handFade * 0.90, 0, 1);
+    const frontCoreRelief = 1 - 0.26 * coreX * coreY * coreZ;
+    return clamp(upperBoost * backBoost * neckFade * frontCoreRelief * botFade * handFade * 0.92, 0, 1);
   }
 
   // Werewolf: keep central snout/eyes/lips crisp while carpeting shoulders, back, chest, arms & legs!
-  if (headWeight > 0.18 && z > 0.008) return 0;
-  if (headWeight > 0.44 && y > neckY + 0.08) return 0;
-  const shoulderMane = 0.90 + 0.14 * smoothRange(neckY - 0.26, neckY - 0.10, y) * (1 - smoothRange(neckY + 0.02, neckY + 0.09, y));
-  const faceFade = 1 - smoothRange(0.08, 0.34, headWeight);
+  if (headWeight > 0.22 && z > 0.012) return 0;
+  if (headWeight > 0.48 && y > neckY + 0.09) return 0;
+  const shoulderMane = 0.92 + 0.14 * smoothRange(neckY - 0.26, neckY - 0.10, y) * (1 - smoothRange(neckY + 0.02, neckY + 0.09, y));
+  const faceFade = 1 - smoothRange(0.10, 0.38, headWeight);
   return clamp(shoulderMane * faceFade * botFade * handFade, 0, 1);
 }
 
@@ -271,14 +270,14 @@ export function buildCreatureShellFurMesh(input: ShellFurBuildInput): THREE.Skin
   const usedMap = new Int32Array(vertCount).fill(-1);
   const compactVerts: number[] = [];
 
-  const minFurY = ankleCutY + 0.055;
+  const minFurY = ankleCutY + 0.012;
   for (let t = 0; t < idxArr.length; t += 3) {
     const a = idxArr[t];
     const b = idxArr[t + 1];
     const c = idxArr[t + 2];
-    // STRICT: discard ANY triangle touching a masked-out ankle/foot/hand vertex so zero specks float near hooves!
-    if (maskPerVert[a] <= 0.14 || maskPerVert[b] <= 0.14 || maskPerVert[c] <= 0.14) continue;
-    if (srcPos.getY(a) < minFurY || srcPos.getY(b) < minFurY || srcPos.getY(c) < minFurY) continue;
+    // Keep border transition triangles whenever ANY vertex has mask > 0.01 so fragment shader feathers cleanly with ZERO stair-step edge!
+    if (maskPerVert[a] <= 0.01 && maskPerVert[b] <= 0.01 && maskPerVert[c] <= 0.01) continue;
+    if (srcPos.getY(a) < minFurY && srcPos.getY(b) < minFurY && srcPos.getY(c) < minFurY) continue;
     for (const v of [a, b, c]) {
       if (usedMap[v] === -1) {
         usedMap[v] = compactVerts.length;
@@ -351,8 +350,8 @@ export function buildCreatureShellFurMesh(input: ShellFurBuildInput): THREE.Skin
   const furTex = getFurStrandAlphaTexture(256);
   const baseOffset = input.baseOffset ?? 0.0012;
   const morph = input.creature.morphology;
-  const albedoScale = morph === 'minotaur' ? 0.34 : morph === 'werewolf' ? 0.42 : 0.72;
-  const satScale = morph === 'minotaur' ? 0.62 : morph === 'werewolf' ? 0.45 : 0.82;
+  const albedoScale = morph === 'minotaur' ? 0.54 : morph === 'werewolf' ? 0.62 : 0.78;
+  const satScale = morph === 'minotaur' ? 0.72 : morph === 'werewolf' ? 0.58 : 0.85;
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uFurMap: { value: furTex },
@@ -400,13 +399,13 @@ export function buildCreatureShellFurMesh(input: ShellFurBuildInput): THREE.Skin
         #include <defaultnormal_vertex>
 
         #include <begin_vertex>
-        float edgeTaper = smoothstep(0.14, 0.72, aFurMask);
+        float edgeTaper = smoothstep(0.02, 0.56, aFurMask);
         float outDist = (uBaseOffset * edgeTaper + uFurLength * aShellLayer * edgeTaper);
         transformed += normalize(objectNormal) * outDist;
 
         #include <skinning_vertex>
         vec4 wp = modelMatrix * vec4(transformed, 1.0);
-        float tipBend = aShellLayer * aShellLayer * aFurMask;
+        float tipBend = aShellLayer * aShellLayer * edgeTaper;
         wp.y -= uGravity * tipBend;
         wp.x += sin(uTime * 1.5 + wp.y * 5.5 + wp.z * 3.0) * 0.001 * tipBend;
 
@@ -435,15 +434,15 @@ export function buildCreatureShellFurMesh(input: ShellFurBuildInput): THREE.Skin
       varying vec3 vWorldPos;
 
       void main() {
-        if (vMask < 0.16) discard;
+        if (vMask < 0.03) discard;
         if (vWorldPos.y < uMinFurY) discard;
 
         vec2 fuv = vUv * uTileRepeat;
         float strand = texture2D(uFurMap, fuv).r;
         // Smooth edge feathering melts fur naturally into skin at wrists, ankles, hem, and neck yoke!
-        float edgeFade = smoothstep(0.16, 0.80, vMask);
-        float coreThreshold = mix(0.14, 0.66, vLayer) / max(0.5, uThickness);
-        float threshold = mix(0.86, coreThreshold, edgeFade);
+        float edgeFade = smoothstep(0.03, 0.58, vMask);
+        float coreThreshold = mix(0.12, 0.64, vLayer) / max(0.5, uThickness);
+        float threshold = mix(0.95, coreThreshold, edgeFade);
         if (strand < threshold) discard;
 
         float ao = mix(0.62, 1.0, pow(vLayer, 0.72));

@@ -219,6 +219,10 @@ function makeTexture(
 const hornTexCache = new Map<string, ProceduralPbrTextureSet>();
 const hoofTexCache = new Map<string, ProceduralPbrTextureSet>();
 const pawPadCache = new Map<string, ProceduralPbrTextureSet>();
+const scaleTexCache = new Map<string, ProceduralPbrTextureSet>();
+const leatherTexCache = new Map<string, ProceduralPbrTextureSet>();
+const peltTexCache = new Map<string, ProceduralPbrTextureSet>();
+let cachedNoseBumpTex: THREE.DataTexture | null = null;
 let cachedFurTex: THREE.DataTexture | null = null;
 let cachedHairCardTex: THREE.DataTexture | null = null;
 
@@ -362,6 +366,265 @@ export function getPawPadTextures(baseHex = '#1F1B1D', size = 128): ProceduralPb
 }
 
 /**
+ * Fine Voronoi pebbled bump texture for wet bovine/canine rhinarium nose pads.
+ */
+export function getNoseLeatherBumpTexture(size = 128): THREE.DataTexture {
+  if (cachedNoseBumpTex) return cachedNoseBumpTex;
+  const field = generateVoronoiField(size, 18, 18, 59);
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const b = Math.round(clamp(field[i], 0, 1) * 255);
+    const o = i * 4;
+    data[o] = b;
+    data[o + 1] = b;
+    data[o + 2] = b;
+    data[o + 3] = 255;
+  }
+  cachedNoseBumpTex = makeTexture(data, size, false, 2, 2);
+  return cachedNoseBumpTex;
+}
+
+/**
+ * Procedural overlapping diamond/hexagonal serpent & mermaid scale PBR texture set.
+ * Includes distinct transverse ventral belly scutes along the ventral UV band
+ * (`u in [0.16..0.34]`, matching front/belly `cos(a) > 0` or `u in [0.66..0.84]`
+ * depending on tube convention — here belly sits on `u in [0.15..0.35]` when
+ * `a = u * 2pi` has `sin(a) > 0` for front/ventral, and dorsal on `u in [0.55..0.95]`).
+ */
+export function getSerpentScaleTextures(
+  baseHex: string,
+  patternHex: string,
+  isIridescent: boolean,
+  size = 256
+): ProceduralPbrTextureSet {
+  const key = `${baseHex}|${patternHex}|${isIridescent ? 1 : 0}|${size}`;
+  const hit = scaleTexCache.get(key);
+  if (hit) return hit;
+
+  const [br, bg, bb] = parseHexRgb(baseHex);
+  const [pr, pg, pb] = parseHexRgb(patternHex);
+
+  // Belly pale/gold/pearl tint
+  const bellyR = isIridescent ? Math.min(255, br * 0.52 + 128) : Math.min(255, br * 0.58 + 94);
+  const bellyG = isIridescent ? Math.min(255, bg * 0.62 + 110) : Math.min(255, bg * 0.58 + 86);
+  const bellyB = isIridescent ? Math.min(255, bb * 0.68 + 95) : Math.min(255, bb * 0.50 + 62);
+
+  const height = new Float32Array(size * size);
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+
+  const cols = isIridescent ? 24 : 20;
+  const rows = isIridescent ? 56 : 48;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = y * size + x;
+      const o = idx * 4;
+
+      // Belly band centered around u = 0.25 (sin(2pi*0.25) = +1 -> +Z front/ventral)
+      const bellyDist = Math.abs(((u - 0.25 + 1.5) % 1) - 0.5);
+      const bellyMask = clamp(1 - (bellyDist - 0.08) / 0.065, 0, 1);
+      // Only Naga serpents have transverse ventral snake scutes; Mermaids have full 360-degree shimmering fish scales!
+      const scuteMask = isIridescent ? 0 : bellyMask;
+
+      // Overlapping brick-staggered pointed fish/serpent scales
+      const rowFloat = v * rows;
+      const rowIdx = Math.floor(rowFloat);
+      const colShift = (rowIdx & 1) * 0.5;
+      const colFloat = u * cols + colShift;
+      const lx = (colFloat - Math.floor(colFloat)) - 0.5; // [-0.5, 0.5]
+      const ly = rowFloat - rowIdx; // [0, 1]
+
+      // Scalloped imbricated scale dome with crisp dark overlapping rim
+      const arch = Math.sqrt(Math.max(0, 1 - (lx * 1.92) * (lx * 1.92)));
+      const edgeDist = arch * 0.96 - ly;
+      const scaleDome = clamp(edgeDist * 1.65, 0, 1);
+      const rimGroove = edgeDist > 0 && edgeDist < 0.16 ? 1 - edgeDist / 0.16 : 0;
+      const lateralGroove = clamp((Math.abs(lx) - 0.40) / 0.10, 0, 1);
+      const scaleH = clamp(
+        Math.pow(scaleDome, 0.55) * (1 - lateralGroove * 0.65) * (1 - rimGroove * 0.55),
+        0,
+        1
+      );
+
+      // Transverse broad ventral scutes along the belly band (Naga only)
+      const scutePhase = (v * rows * 0.62) % 1;
+      const scuteGroove = scutePhase < 0.14 ? 1 - scutePhase / 0.14 : 0;
+      const scuteH = clamp((0.68 + 0.32 * Math.sin(scutePhase * Math.PI)) * (1 - scuteGroove * 0.72), 0, 1);
+
+      const h = scaleH * (1 - scuteMask) + scuteH * scuteMask;
+      height[idx] = h;
+
+      // Organic mottled dorsal markings & diamond blotches for Naga / iridescent shimmer for Mermaid
+      const blotch = fbmPeriodic(u, v, 5, 14, 3, 73);
+      const dorsalMask = isIridescent ? 1.0 : clamp((bellyDist - 0.14) / 0.18, 0, 1);
+      const patMix = isIridescent
+        ? clamp((0.36 + 0.48 * blotch) * (0.48 + 0.52 * scaleH), 0, 0.82)
+        : clamp(Math.pow(blotch, 1.35) * 0.85 * dorsalMask, 0, 0.82);
+
+      let cr = br * (1 - patMix) + pr * patMix;
+      let cg = bg * (1 - patMix) + pg * patMix;
+      let cb = bb * (1 - patMix) + pb * patMix;
+
+      // Mermaid iridescent pearl-cyan specular edge tint + gentle aqua-pearl front luminescence
+      if (isIridescent) {
+        const crownSheen = Math.pow(scaleH, 2.0) * 0.38;
+        const iridShift = Math.sin(u * Math.PI * 6 + v * Math.PI * 10) * 0.5 + 0.5;
+        cr = cr * (1 - crownSheen) + (148 + 70 * iridShift) * crownSheen;
+        cg = cg * (1 - crownSheen) + (236 - 16 * iridShift) * crownSheen;
+        cb = cb * (1 - crownSheen) + 244 * crownSheen;
+        // Subtle front pearl-aqua highlight over scales (never erasing the fish scale relief)
+        const frontSheen = bellyMask * 0.24;
+        cr = cr * (1 - frontSheen) + bellyR * frontSheen;
+        cg = cg * (1 - frontSheen) + bellyG * frontSheen;
+        cb = cb * (1 - frontSheen) + bellyB * frontSheen;
+      } else {
+        // Blend Naga ventral scute coloration
+        cr = cr * (1 - scuteMask) + bellyR * scuteMask;
+        cg = cg * (1 - scuteMask) + bellyG * scuteMask;
+        cb = cb * (1 - scuteMask) + bellyB * scuteMask;
+      }
+
+      // Crisp dark scale edge AO & crown lift
+      const ao = 0.54 + 0.56 * h;
+      albedo[o] = Math.round(clamp(cr * ao, 0, 255));
+      albedo[o + 1] = Math.round(clamp(cg * ao, 0, 255));
+      albedo[o + 2] = Math.round(clamp(cb * ao, 0, 255));
+      albedo[o + 3] = 255;
+
+      // Glossy wet scale crowns, rougher dark grooves between scales
+      const rBase = isIridescent ? 0.20 : 0.34;
+      const rVal = clamp(rBase + (1 - h) * 0.44 + scuteMask * 0.08, 0.14, 0.86);
+      const rByte = Math.round(rVal * 255);
+      rough[o] = rByte;
+      rough[o + 1] = rByte;
+      rough[o + 2] = rByte;
+      rough[o + 3] = 255;
+    }
+  }
+
+  const normal = buildNormalDataFromHeight(height, size, isIridescent ? 3.8 : 4.6);
+  const set: ProceduralPbrTextureSet = {
+    map: makeTexture(albedo, size, true, 1, 1),
+    normalMap: makeTexture(normal, size, false, 1, 1),
+    roughnessMap: makeTexture(rough, size, false, 1, 1),
+  };
+  scaleTexCache.set(key, set);
+  return set;
+}
+
+/**
+ * Distressed warrior leather PBR texture set (pebbled grain, subtle wear scuffs,
+ * and edge darkening) for creature loincloths, straps, belts, and bracers.
+ */
+export function getWarriorLeatherTextures(baseHex: string, size = 128): ProceduralPbrTextureSet {
+  const key = `${baseHex}|${size}`;
+  const hit = leatherTexCache.get(key);
+  if (hit) return hit;
+
+  const [br, bg, bb] = parseHexRgb(baseHex);
+  const grain = generateVoronoiField(size, 18, 18, 97);
+  const height = new Float32Array(size * size);
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = y * size + x;
+      const crease = fbmPeriodic(u, v, 6, 6, 3, 149);
+      const wear = smoothNoisePeriodic(u, v, 10, 10, 211);
+      const h = clamp(grain[idx] * 0.55 + crease * 0.45, 0, 1);
+      height[idx] = h;
+
+      // Subtle stitched border crease near edges
+      const stitchBand = (u > 0.05 && u < 0.085) || (u > 0.915 && u < 0.95);
+      const stitchDash = stitchBand && Math.sin(v * Math.PI * 26) > 0.15 ? 1 : 0;
+
+      const shade = (0.72 + h * 0.36) * (0.9 + wear * 0.18);
+      const o = idx * 4;
+      if (stitchDash) {
+        albedo[o] = Math.round(clamp(br * 1.35 + 42, 0, 255));
+        albedo[o + 1] = Math.round(clamp(bg * 1.30 + 36, 0, 255));
+        albedo[o + 2] = Math.round(clamp(bb * 1.15 + 24, 0, 255));
+      } else {
+        albedo[o] = Math.round(clamp(br * shade, 0, 255));
+        albedo[o + 1] = Math.round(clamp(bg * shade, 0, 255));
+        albedo[o + 2] = Math.round(clamp(bb * shade, 0, 255));
+      }
+      albedo[o + 3] = 255;
+
+      const rByte = Math.round(clamp(0.76 - h * 0.22 - wear * 0.10, 0.36, 0.92) * 255);
+      rough[o] = rByte;
+      rough[o + 1] = rByte;
+      rough[o + 2] = rByte;
+      rough[o + 3] = 255;
+    }
+  }
+
+  const normal = buildNormalDataFromHeight(height, size, 3.2);
+  const set: ProceduralPbrTextureSet = {
+    map: makeTexture(albedo, size, true, 1, 1),
+    normalMap: makeTexture(normal, size, false, 1, 1),
+    roughnessMap: makeTexture(rough, size, false, 1, 1),
+  };
+  leatherTexCache.set(key, set);
+  return set;
+}
+
+/**
+ * Fibrous shaggy animal pelt PBR texture set for barbarian waist wraps & fur trims.
+ */
+export function getShaggyPeltTextures(baseHex: string, size = 128): ProceduralPbrTextureSet {
+  const key = `${baseHex}|${size}`;
+  const hit = peltTexCache.get(key);
+  if (hit) return hit;
+
+  const [br, bg, bb] = parseHexRgb(baseHex);
+  const height = new Float32Array(size * size);
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = y * size + x;
+      const warp = (fbmPeriodic(u, v, 6, 4, 2, 167) - 0.5) * 0.08;
+      const lock = fbmPeriodic((u + warp + 1) % 1, v, 32, 5, 3, 193);
+      const fine = smoothNoisePeriodic(u, v, 64, 10, 227);
+      const h = clamp(lock * 0.68 + fine * 0.32, 0, 1);
+      height[idx] = h;
+
+      const shade = 0.62 + h * 0.54;
+      const o = idx * 4;
+      albedo[o] = Math.round(clamp(br * shade, 0, 255));
+      albedo[o + 1] = Math.round(clamp(bg * shade, 0, 255));
+      albedo[o + 2] = Math.round(clamp(bb * shade, 0, 255));
+      albedo[o + 3] = 255;
+
+      const rByte = Math.round(clamp(0.92 - h * 0.14, 0.72, 0.98) * 255);
+      rough[o] = rByte;
+      rough[o + 1] = rByte;
+      rough[o + 2] = rByte;
+      rough[o + 3] = 255;
+    }
+  }
+
+  const normal = buildNormalDataFromHeight(height, size, 3.8);
+  const set: ProceduralPbrTextureSet = {
+    map: makeTexture(albedo, size, true, 1, 1),
+    normalMap: makeTexture(normal, size, false, 1, 1),
+    roughnessMap: makeTexture(rough, size, false, 1, 1),
+  };
+  peltTexCache.set(key, set);
+  return set;
+}
+
+/**
  * Shared tileable fur strand density texture for WebGL2 shell-texturing (`shellFurSystem.ts`).
  */
 export function getFurStrandAlphaTexture(size = 256): THREE.DataTexture {
@@ -390,7 +653,7 @@ export function getFurStrandAlphaTexture(size = 256): THREE.DataTexture {
 
 /**
  * Directional tapered hair-card strand texture inspired by `AEspinosaDev/Three-Hair`.
- * R = strand luminance variation, G = strand width/height profile, A = crisp tapered cutout mask.
+ * R = strand luminance variation, G = strand width/height profile, A = lush feathered fur lock mask.
  */
 export function getHairCardStrandTexture(size = 128): THREE.DataTexture {
   if (cachedHairCardTex) return cachedHairCardTex;
@@ -399,20 +662,25 @@ export function getHairCardStrandTexture(size = 128): THREE.DataTexture {
     const v = y / (size - 1); // 0 = root embedded inside skin, 1 = feathered tapered tip
     for (let x = 0; x < size; x++) {
       const u = x / (size - 1); // 0..1 across hair card width
-      const edgeFade = Math.pow(Math.sin(u * Math.PI), 0.78);
-      const streak = fbmPeriodic(u, v * 0.18, 28, 3, 3, 89);
-      const fine = smoothNoisePeriodic(u, v * 0.24, 56, 5, 131);
-      const strand = clamp(streak * 0.62 + fine * 0.38, 0, 1);
+      const edgeFade = Math.pow(Math.sin(u * Math.PI), 1.15);
+      const streak = fbmPeriodic(u, v * 0.16, 22, 3, 3, 89);
+      const fine = smoothNoisePeriodic(u, v * 0.22, 48, 5, 131);
+      const strand = clamp(streak * 0.64 + fine * 0.36, 0, 1);
 
-      // Softly feathered jagged lock tips (delicate tapered fur silhouette)
-      const tipThreshold = Math.pow(v, 1.18) * (1.05 - edgeFade * 0.32);
-      const density = strand * (0.48 + 0.52 * edgeFade);
-      const alpha =
-        v < 0.10
-          ? clamp(edgeFade * 1.4, 0, 1)
-          : clamp((density - tipThreshold * 0.78) * 3.4, 0, 1) * clamp(edgeFade * 1.25, 0, 1);
+      // Taper width smoothly toward a natural fur lock point (no boxy rectangular card silhouette)
+      const tipTaper = clamp(1 - Math.pow(v, 1.35) * 0.92, 0.05, 1);
+      const centerDist = Math.abs(u - 0.5) * 2;
+      const shapeEnv = clamp(1 - Math.pow(centerDist / tipTaper, 1.8), 0, 1);
 
-      const lum = Math.round(clamp(0.62 + strand * 0.38, 0, 1) * 255);
+      const tipThreshold = Math.pow(v, 1.12) * 0.84;
+      const density = strand * (0.45 + 0.55 * edgeFade);
+      const rawAlpha =
+        v < 0.12
+          ? clamp(shapeEnv * 1.35, 0, 1)
+          : clamp((density - tipThreshold * 0.66) * 3.1, 0, 1) * shapeEnv;
+      const alpha = clamp(rawAlpha * (1 - Math.pow(v, 3.2) * 0.5), 0, 1);
+
+      const lum = Math.round(clamp(0.68 + strand * 0.32, 0, 1) * 255);
       const o = (y * size + x) * 4;
       data[o] = lum;
       data[o + 1] = Math.round(v * 255);

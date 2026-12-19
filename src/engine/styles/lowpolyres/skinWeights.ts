@@ -65,6 +65,28 @@ const lowPolyGlobalWeightCache = new WeakMap<
   Map<string, Array<Map<number, number>>>
 >();
 
+function buildLowPolyReverseDistribution(
+  boneNames: readonly string[]
+): Map<string, Array<[number, number]>> {
+  const dist = new Map<string, Array<[number, number]>>();
+  const byName = new Map<string, number>();
+  boneNames.forEach((name, ci) => {
+    byName.set(name, ci);
+    for (const mh of mhNamesFor(name)) dist.set(mh, [[ci, 1]]);
+  });
+  for (const side of ['L', 'R'] as const) {
+    const clavIdx = byName.get(`Shoulder_${side}`);
+    const armIdx = byName.get(`UpperArmRoll_${side}`) ?? byName.get(`UpperArm_${side}`);
+    if (clavIdx !== undefined && armIdx !== undefined) {
+      dist.set(`shoulder01.${side}`, [
+        [clavIdx, 0.30],
+        [armIdx, 0.70],
+      ]);
+    }
+  }
+  return dist;
+}
+
 /**
  * Accumulates canonical bone weights across ALL global `hm08` vertices (`0..19,157`),
  * including helper groups (`helper-tights`, `helper-skirt`, `helper-hair`), so `.mhclo`
@@ -84,21 +106,22 @@ export function accumulateLowPolyGlobalWeights(
   const cached = byKey.get(cacheKey);
   if (cached) return cached;
 
-  const reverse = new Map<string, number>();
-  boneNames.forEach((name, ci) => {
-    for (const mh of mhNamesFor(name)) reverse.set(mh, ci);
-  });
+  const reverse = buildLowPolyReverseDistribution(boneNames);
 
   const acc: Array<Map<number, number>> = Array.from(
     { length: totalGlobalVertices },
     () => new Map()
   );
   for (const [mhBone, pairs] of Object.entries(weights)) {
-    const ci = reverse.get(mhBone);
-    if (ci === undefined) continue;
+    const targets = reverse.get(mhBone);
+    if (!targets) continue;
     for (const [gi, w] of pairs) {
       if (gi < 0 || gi >= totalGlobalVertices) continue;
-      acc[gi].set(ci, (acc[gi].get(ci) ?? 0) + w);
+      const map = acc[gi];
+      for (let t = 0; t < targets.length; t++) {
+        const [ci, share] = targets[t];
+        map.set(ci, (map.get(ci) ?? 0) + w * share);
+      }
     }
   }
   byKey.set(cacheKey, acc);
@@ -118,18 +141,19 @@ export function buildRealSkinWeights(
   boneNames: string[],
   renderToCompact?: Int32Array
 ): SkinAttributes | null {
-  const reverse = new Map<string, number>();
-  boneNames.forEach((name, ci) => {
-    for (const mh of mhNamesFor(name)) reverse.set(mh, ci);
-  });
+  const reverse = buildLowPolyReverseDistribution(boneNames);
   const acc: Array<Map<number, number>> = Array.from({ length: compactVertexCount }, () => new Map());
   for (const [mhBone, pairs] of Object.entries(weights)) {
-    const ci = reverse.get(mhBone);
-    if (ci === undefined) continue;
+    const targets = reverse.get(mhBone);
+    if (!targets) continue;
     for (const [gi, w] of pairs) {
       const li = map[gi];
       if (li < 0 || li >= compactVertexCount) continue;
-      acc[li].set(ci, (acc[li].get(ci) ?? 0) + w);
+      const m = acc[li];
+      for (let t = 0; t < targets.length; t++) {
+        const [ci, share] = targets[t];
+        m.set(ci, (m.get(ci) ?? 0) + w * share);
+      }
     }
   }
 

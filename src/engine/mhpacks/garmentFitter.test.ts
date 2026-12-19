@@ -6,6 +6,7 @@ import {
   buildSurfaceAccel,
   effectiveLayerOrder,
   enforceMinimumSurfaceClearance,
+  fairGarmentBoundaryEdges,
   queryClosestSurface,
   restoreFlippedTriangleVertices,
 } from './garmentClearance';
@@ -301,5 +302,60 @@ test('computeConservativeGarmentOcclusion preserves collar rim skin on garments 
   // Deep interior row (row 3: y=1.2925m, >11cm from collar and hem) should be occluded
   assert.equal(deleted![3 * segs], 1, 'expected deep chest interior vertex to be occluded');
 });
+
+test('fairGarmentBoundaryEdges smooths sawtooth collar zig-zags without collapsing ring radius', () => {
+  const segs = 24;
+  const rows = 4;
+  const pos: number[] = [];
+  const tris: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const baseY = 1.3 + r * 0.04;
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      // Inject an alternating +-7mm sawtooth zig-zag on the top collar border row!
+      const zigY = r === rows - 1 ? (s % 2 === 0 ? 0.007 : -0.007) : 0;
+      pos.push(Math.cos(a) * 0.14, baseY + zigY, Math.sin(a) * 0.14);
+    }
+  }
+  for (let r = 0; r < rows - 1; r++) {
+    for (let s = 0; s < segs; s++) {
+      const sNext = (s + 1) % segs;
+      const a = r * segs + s;
+      const b = r * segs + sNext;
+      const c = (r + 1) * segs + s;
+      const d = (r + 1) * segs + sNext;
+      tris.push(a, c, b, b, c, d);
+    }
+  }
+
+  const compactPos = new Float32Array(pos);
+  const compactTris = new Uint32Array(tris);
+
+  const measureCollarZigZag = () => {
+    let sumAbsDiff = 0;
+    const base = (rows - 1) * segs;
+    for (let s = 0; s < segs; s++) {
+      const y0 = compactPos[(base + s) * 3 + 1];
+      const y1 = compactPos[(base + ((s + 1) % segs)) * 3 + 1];
+      sumAbsDiff += Math.abs(y1 - y0);
+    }
+    return sumAbsDiff / segs;
+  };
+
+  const beforeZig = measureCollarZigZag();
+  fairGarmentBoundaryEdges(compactPos, compactTris, undefined, 0.003, undefined, 2);
+  const afterZig = measureCollarZigZag();
+
+  assert.ok(beforeZig > 0.012, `expected large initial sawtooth (${beforeZig})`);
+  assert.ok(
+    afterZig < beforeZig * 0.45,
+    `expected fairGarmentBoundaryEdges to reduce sawtooth >55% (before=${beforeZig}, after=${afterZig})`
+  );
+  // Ring radius must stay >= 96% of original 0.14m
+  const topBase = (rows - 1) * segs;
+  const r0 = Math.hypot(compactPos[topBase * 3], compactPos[topBase * 3 + 2]);
+  assert.ok(r0 > 0.134, `collar radius shrank too much: ${r0}`);
+});
+
 
 

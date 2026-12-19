@@ -21,8 +21,26 @@ function resolveMpfb2BaseUrl(): string {
 const inFlightRequests = new Map<string, Promise<void>>();
 let commonTargetsWarmed = false;
 
+async function fetchWithRetry(url: string, retries = 2): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const resp = await fetch(url);
+      if (resp.ok || (resp.status >= 400 && resp.status < 500 && resp.status !== 429)) {
+        return resp;
+      }
+      if (attempt === retries) return resp;
+    } catch (err) {
+      lastError = err;
+      if (attempt === retries) throw err;
+    }
+    await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+  }
+  throw lastError ?? new Error(`Failed to fetch ${url}`);
+}
+
 async function fetchText(url: string): Promise<string> {
-  const response = await fetch(url);
+  const response = await fetchWithRetry(url);
   if (!response.ok) {
     throw new Error(`Failed to fetch MPFB2 asset ${url} (${response.status})`);
   }
@@ -45,15 +63,19 @@ async function decodePossiblyGzippedText(response: Response): Promise<string> {
 
 async function fetchTargetText(relativePath: string): Promise<string | null> {
   const url = `${resolveMpfb2BaseUrl()}/targets/${relativePath}`;
-  const response = await fetch(url);
-  if (!response.ok) return null;
-  return decodePossiblyGzippedText(response);
+  try {
+    const response = await fetchWithRetry(url);
+    if (!response.ok) return null;
+    return decodePossiblyGzippedText(response);
+  } catch {
+    return null;
+  }
 }
 
 async function loadGrayChannel(url: string, targetSize: number): Promise<Uint8Array> {
   let response: Response;
   try {
-    response = await fetch(url);
+    response = await fetchWithRetry(url);
   } catch {
     return new Uint8Array(targetSize * targetSize);
   }

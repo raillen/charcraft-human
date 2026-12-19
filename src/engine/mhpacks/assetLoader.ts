@@ -81,13 +81,35 @@ async function decodePossiblyGzippedText(response: Response): Promise<string> {
   return new Response(stream).text();
 }
 
+async function fetchWithRetry(url: string, retries = 2): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const resp = await fetch(url);
+      if (resp.ok || (resp.status >= 400 && resp.status < 500 && resp.status !== 429)) {
+        return resp;
+      }
+      if (attempt === retries) return resp;
+    } catch (err) {
+      lastError = err;
+      if (attempt === retries) throw err;
+    }
+    await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+  }
+  throw lastError ?? new Error(`Failed to fetch ${url}`);
+}
+
 async function fetchMhPackText(relativePath: string): Promise<string | null> {
   const local = readLocalAssetBytes(relativePath);
   if (local) return new TextDecoder().decode(local);
   if (typeof fetch === 'undefined') return null;
-  const resp = await fetch(resolveMhPackPublicUrl(relativePath));
-  if (!resp.ok) return null;
-  return decodePossiblyGzippedText(resp);
+  try {
+    const resp = await fetchWithRetry(resolveMhPackPublicUrl(relativePath));
+    if (!resp.ok) return null;
+    return decodePossiblyGzippedText(resp);
+  } catch {
+    return null;
+  }
 }
 
 // --- Caches ---

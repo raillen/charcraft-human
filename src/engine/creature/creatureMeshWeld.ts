@@ -424,6 +424,37 @@ export function buildAnatomicalClovenHoofGeometry(
     parts.push(dew);
   }
 
+  // --- 2b. Layered Feathered Fetlock Fur Tufts (seals shin-to-cannon seam seamlessly!) ---
+  const tuftColorHex = shiftHex(c.skinPatternColor || config.body.skinColor, -0.06);
+  const tuftCount = 12;
+  for (let k = 0; k < tuftCount; k++) {
+    const a = (k / tuftCount) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const isRear = sa < -0.15;
+    const tuftLen = (isHeavy ? 0.056 : 0.046) * (isRear ? 1.28 : 0.92);
+    const tuftY = ring.cy + 0.022;
+    const root = new THREE.Vector3(
+      ring.cx + ca * rxTop * 0.96,
+      tuftY,
+      ring.cz + sa * rzTop * 0.96
+    );
+    const tuftGeo = buildCurvedClawGeo(
+      [
+        root,
+        root.clone().add(new THREE.Vector3(ca * 0.008, -tuftLen * 0.52, sa * 0.010)),
+        root.clone().add(new THREE.Vector3(ca * 0.011, -tuftLen, sa * 0.014 - (isRear ? 0.008 : 0))),
+      ],
+      (t) => (isHeavy ? 0.015 : 0.012) * Math.pow(1 - t * 0.88, 0.72),
+      5,
+      6,
+      tuftColorHex,
+      footIdx,
+      shinIdx
+    );
+    parts.push(tuftGeo);
+  }
+
   // --- 3. Split Cloven Keratin Hooves (tight teardrop paired claws, ZERO see-through rectangular slot) ---
   const hoofTopY = coronetY + 0.032; // Deeply buried inside the tapered coronet band!
   const toeWidth = isHeavy ? 0.048 : 0.038;
@@ -648,6 +679,38 @@ export function buildAnatomicalBeastPawGeometry(
     clamp((y - 0.055) / Math.max(0.03, topY - 0.055), 0, 1) * 0.92
   );
   parts.push(bodyGeo);
+
+  // --- 1b. Feathered Ankle Fur Tuft Cuff (for furred beasts only — keeps non-furred Orc ankles sleek!) ---
+  if (c.skinPattern === 'fur') {
+    const pawTuftHex = shiftHex(c.skinPatternColor || config.body.skinColor, -0.08);
+    const pawTuftCount = 10;
+    for (let k = 0; k < pawTuftCount; k++) {
+      const a = (k / pawTuftCount) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const isRear = sa < -0.15;
+      const tuftLen = isRear ? 0.054 : 0.040;
+      const root = new THREE.Vector3(
+        ring.cx + ca * rxTop * 0.95,
+        ring.cy + 0.026,
+        ring.cz + sa * rzTop * 0.95
+      );
+      const tuftGeo = buildCurvedClawGeo(
+        [
+          root,
+          root.clone().add(new THREE.Vector3(ca * 0.007, -tuftLen * 0.5, sa * 0.008)),
+          root.clone().add(new THREE.Vector3(ca * 0.010, -tuftLen, sa * 0.012 - (isRear ? 0.008 : 0))),
+        ],
+        (t) => 0.013 * Math.pow(1 - t * 0.88, 0.74),
+        5,
+        6,
+        pawTuftHex,
+        footIdx,
+        shinIdx
+      );
+      parts.push(tuftGeo);
+    }
+  }
 
   // --- 2. Central Grounded Metacarpal Leather Pad (flat on y = 0) ---
   const mainPad = new THREE.SphereGeometry(0.044, 14, 10);
